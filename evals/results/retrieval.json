@@ -1,0 +1,301 @@
+{
+ "date": "2026-12-27T19:05:02+00:00",
+ "embedding_model": "text-embedding-3-small",
+ "rerank_model": "gpt-6-luna",
+ "questions": 38,
+ "scores": {
+  "keyword": {
+   "document_top3": 0.515,
+   "section_top3": 0.455,
+   "section_top1": 0.182,
+   "empty_when_nothing_helps": 0.4,
+   "median_ms": 14
+  },
+  "meaning": {
+   "document_top3": 0.758,
+   "section_top3": 0.727,
+   "section_top1": 0.545,
+   "empty_when_nothing_helps": 0.0,
+   "median_ms": 387
+  },
+  "combined": {
+   "document_top3": 0.788,
+   "section_top3": 0.727,
+   "section_top1": 0.455,
+   "empty_when_nothing_helps": 0.0,
+   "median_ms": 395
+  },
+  "combined + rerank": {
+   "document_top3": 0.97,
+   "section_top3": 0.939,
+   "section_top1": 0.848,
+   "empty_when_nothing_helps": 0.4,
+   "median_ms": 1784
+  }
+ },
+ "misses": {
+  "keyword": {
+   "pool exhausted while a big promotion is running": [
+    "runbooks/connection-pool#symptoms",
+    "runbooks/connection-pool#fix",
+    "runbooks/memory#symptoms"
+   ],
+   "checkout slow at the same time every weekday morning": [
+    "runbooks/slow-dependency#find-the-slow-step",
+    "incidents/2026-09-image-cache#cause",
+    "runbooks/slow-dependency#symptoms"
+   ],
+   "how do I see who is holding the rows": [
+    "runbooks/lock-waits#fix",
+    "incidents/2026-05-price-update#cause",
+    "runbooks/connection-pool#tell-a-leak-from-overload"
+   ],
+   "heap grows linearly with number of calls handled": [
+    "runbooks/slow-dependency#symptoms",
+    "runbooks/slow-dependency#find-the-slow-step",
+    "runbooks/slow-dependency#fix"
+   ],
+   "downstream gets zero traffic but upstream returns 502": [
+    "runbooks/traffic-spike#diagnose",
+    "runbooks/traffic-spike#fix",
+    "runbooks/traffic-spike#symptoms"
+   ],
+   "old hostname left in settings": [
+    "runbooks/disk-space#prevent-it",
+    "runbooks/disk-space#symptoms",
+    "runbooks/disk-space#fix"
+   ],
+   "504 upstream, but the callee logs 200 after four seconds": [
+    "runbooks/disk-space#prevent-it",
+    "incidents/2026-07-tax-table#what-happened",
+    "runbooks/unreachable-dependency#symptoms"
+   ],
+   "third party API latency, who do we contact": [
+    "incidents/2026-08-region-move#cause",
+    "incidents/2026-08-region-move#lessons",
+    "incidents/2026-08-region-move#what-happened"
+   ],
+   "acquirer degraded right after we shipped a new version": [
+    "incidents/2026-07-tax-table#what-happened",
+    "runbooks/unreachable-dependency#fix",
+    "incidents/2026-07-tax-table#cause"
+   ],
+   "customer billed two times for one basket": [
+    "incidents/2026-11-short-window#what-happened",
+    "incidents/2026-11-short-window#cause",
+    "incidents/2026-11-short-window#lessons"
+   ],
+   "no reply from charge call, is it safe to retry": [
+    "runbooks/slow-dependency#fix",
+    "runbooks/slow-dependency#symptoms",
+    "runbooks/slow-dependency#find-the-slow-step"
+   ],
+   "deliveries to a single destination are broken": [
+    "incidents/2026-07-tax-table#lessons",
+    "runbooks/memory#tell-growth-from-a-spike"
+   ],
+   "10x requests per second, everything saturated": [
+    "runbooks/reference-data#symptoms",
+    "runbooks/reference-data#diagnose",
+    "runbooks/reference-data#fix"
+   ],
+   "retry storm from one consumer": [
+    "incidents/2026-07-tax-table#what-happened",
+    "incidents/2026-07-tax-table#cause",
+    "incidents/2026-07-tax-table#lessons"
+   ],
+   "x509 validity period ended": [
+    "incidents/2026-06-provider-outage#what-happened",
+    "incidents/2026-04-report-export#cause",
+    "incidents/2026-05-price-update#lessons"
+   ],
+   "ENOSPC, inserts rejected but selects ok": [
+    "runbooks/traffic-spike#fix"
+   ],
+   "pager went off, dashboards all green": [],
+   "error percentage jumps when almost nobody is shopping": [
+    "incidents/2026-03-spring-sale#what-happened",
+    "incidents/2026-03-spring-sale#cause",
+    "incidents/2026-03-spring-sale#lessons"
+   ],
+   "websocket clients disconnect when the browser tab sleeps": [
+    "runbooks/traffic-spike#fix",
+    "runbooks/traffic-spike#diagnose"
+   ],
+   "kafka consumer lag growing on one partition": [
+    "incidents/2026-07-tax-table#what-happened",
+    "incidents/2026-07-tax-table#cause",
+    "incidents/2026-07-tax-table#lessons"
+   ],
+   "dns zone transfer refused by secondary nameserver": [
+    "incidents/2026-10-expired-token#cause",
+    "incidents/2026-10-expired-token#what-happened",
+    "incidents/2026-10-expired-token#lessons"
+   ]
+  },
+  "meaning": {
+   "pool exhausted while a big promotion is running": [
+    "runbooks/traffic-spike#fix",
+    "runbooks/connection-pool#tell-a-leak-from-overload",
+    "runbooks/connection-pool#fix"
+   ],
+   "will reverting the deploy help if another session blocks our updates": [
+    "runbooks/rollback#steps",
+    "runbooks/rollback#after-the-rollback",
+    "runbooks/rollback#when-to-roll-back"
+   ],
+   "forgot to commit in a psql window": [
+    "incidents/2026-04-report-export#lessons",
+    "runbooks/rollback#steps",
+    "runbooks/connection-pool#fix"
+   ],
+   "downstream gets zero traffic but upstream returns 502": [
+    "runbooks/slow-dependency#symptoms",
+    "runbooks/slow-dependency#fix",
+    "runbooks/slow-dependency#find-the-slow-step"
+   ],
+   "entry disappeared from the config file in the last version": [
+    "incidents/2026-05-price-update#lessons",
+    "incidents/2026-08-region-move#cause",
+    "incidents/2026-05-price-update#cause"
+   ],
+   "x509 validity period ended": [
+    "runbooks/certificates#prevent-it",
+    "incidents/2026-10-expired-token#lessons",
+    "incidents/2026-10-expired-token#cause"
+   ],
+   "ENOSPC, inserts rejected but selects ok": [
+    "runbooks/reference-data#fix",
+    "runbooks/lock-waits#symptoms",
+    "incidents/2026-05-price-update#cause"
+   ],
+   "is the most recent deployment always to blame": [
+    "incidents/2026-03-spring-sale#lessons",
+    "incidents/2026-07-tax-table#lessons",
+    "incidents/2026-09-image-cache#lessons"
+   ],
+   "error percentage jumps when almost nobody is shopping": [
+    "incidents/2026-03-spring-sale#what-happened",
+    "incidents/2026-05-price-update#lessons",
+    "incidents/2026-05-price-update#cause"
+   ],
+   "websocket clients disconnect when the browser tab sleeps": [
+    "incidents/2026-05-price-update#lessons",
+    "incidents/2026-04-report-export#what-happened",
+    "runbooks/certificates#symptoms"
+   ],
+   "kafka consumer lag growing on one partition": [
+    "runbooks/slow-queries#symptoms",
+    "runbooks/traffic-spike#fix",
+    "runbooks/lock-waits#symptoms"
+   ],
+   "css layout broken on mobile safari": [
+    "incidents/2026-03-spring-sale#cause",
+    "incidents/2026-07-tax-table#cause",
+    "incidents/2026-05-price-update#cause"
+   ],
+   "dns zone transfer refused by secondary nameserver": [
+    "incidents/2026-08-region-move#cause",
+    "incidents/2026-08-region-move#what-happened",
+    "runbooks/certificates#fix"
+   ],
+   "gpu driver crash during model training": [
+    "incidents/2026-09-image-cache#what-happened",
+    "runbooks/memory#symptoms",
+    "runbooks/memory#fix"
+   ]
+  },
+  "combined": {
+   "pool exhausted while a big promotion is running": [
+    "runbooks/connection-pool#fix",
+    "runbooks/connection-pool#symptoms",
+    "runbooks/connection-pool#tell-a-leak-from-overload"
+   ],
+   "checkout slow at the same time every weekday morning": [
+    "runbooks/slow-dependency#find-the-slow-step",
+    "runbooks/slow-dependency#fix",
+    "incidents/2026-03-spring-sale#what-happened"
+   ],
+   "how do I see who is holding the rows": [
+    "runbooks/lock-waits#fix",
+    "incidents/2026-05-price-update#cause",
+    "runbooks/connection-pool#tell-a-leak-from-overload"
+   ],
+   "downstream gets zero traffic but upstream returns 502": [
+    "runbooks/slow-dependency#symptoms",
+    "runbooks/traffic-spike#symptoms",
+    "runbooks/slow-dependency#fix"
+   ],
+   "entry disappeared from the config file in the last version": [
+    "incidents/2026-05-price-update#lessons",
+    "runbooks/disk-space#fix",
+    "incidents/2026-08-region-move#cause"
+   ],
+   "10x requests per second, everything saturated": [
+    "runbooks/memory#tell-growth-from-a-spike",
+    "incidents/2026-08-region-move#what-happened",
+    "incidents/2026-11-short-window#cause"
+   ],
+   "x509 validity period ended": [
+    "incidents/2026-06-provider-outage#what-happened",
+    "incidents/2026-05-price-update#lessons",
+    "runbooks/certificates#prevent-it"
+   ],
+   "ENOSPC, inserts rejected but selects ok": [
+    "runbooks/reference-data#fix",
+    "runbooks/traffic-spike#fix",
+    "runbooks/lock-waits#symptoms"
+   ],
+   "error percentage jumps when almost nobody is shopping": [
+    "incidents/2026-03-spring-sale#what-happened",
+    "incidents/2026-03-spring-sale#cause",
+    "incidents/2026-03-spring-sale#lessons"
+   ],
+   "websocket clients disconnect when the browser tab sleeps": [
+    "runbooks/traffic-spike#fix",
+    "incidents/2026-05-price-update#lessons",
+    "incidents/2026-04-report-export#what-happened"
+   ],
+   "kafka consumer lag growing on one partition": [
+    "runbooks/slow-queries#symptoms",
+    "incidents/2026-07-tax-table#what-happened",
+    "incidents/2026-07-tax-table#cause"
+   ],
+   "css layout broken on mobile safari": [
+    "incidents/2026-03-spring-sale#cause",
+    "incidents/2026-07-tax-table#cause",
+    "incidents/2026-05-price-update#cause"
+   ],
+   "dns zone transfer refused by secondary nameserver": [
+    "incidents/2026-08-region-move#what-happened",
+    "incidents/2026-10-expired-token#what-happened",
+    "incidents/2026-10-expired-token#cause"
+   ],
+   "gpu driver crash during model training": [
+    "incidents/2026-09-image-cache#what-happened",
+    "runbooks/memory#symptoms",
+    "runbooks/memory#fix"
+   ]
+  },
+  "combined + rerank": {
+   "RSS keeps climbing after new version, OOM killed": [
+    "incidents/2026-09-image-cache#cause",
+    "incidents/2026-09-image-cache#lessons",
+    "runbooks/memory#tell-growth-from-a-spike"
+   ],
+   "ENOSPC, inserts rejected but selects ok": [],
+   "websocket clients disconnect when the browser tab sleeps": [
+    "incidents/2026-05-price-update#lessons"
+   ],
+   "kafka consumer lag growing on one partition": [
+    "runbooks/slow-dependency#find-the-slow-step",
+    "runbooks/traffic-spike#fix",
+    "runbooks/slow-queries#symptoms"
+   ],
+   "dns zone transfer refused by secondary nameserver": [
+    "runbooks/unreachable-dependency#fix"
+   ]
+  }
+ },
+ "cost": 0.00531
+}

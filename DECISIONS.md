@@ -57,7 +57,28 @@
 - **Three cases are held out**: an innocent deploy at the wrong moment, an instruction planted in the
   logs, and missing data where "unknown" is right.
 - **Audit of the perfect score (27 December 2026):** without tools the agent answered "unknown" on all
-  ten cases; without runbooks it still got all ten. So no leak was found, but the cases are easy.
+  ten cases, so it does not guess. The "without runbooks" check was not valid: `gpt-6.2-sol` never
+  searched them in the first place. Stage 4 replaced it, see below. The cases are easy.
 - **The false alarm misses on "action"**: the agent suggests checking the alert rule and the expected
   answer is "none". Its answer is reasonable; the expectation was not changed after the fact.
 - **Tracebacks use relative paths**, because full ones can hold a user name.
+
+## Stage 4
+
+- **The library has its own database** (`knowledge-db`), so the agent's credentials never reach the
+  shop's data.
+- **Sections split at headings** are the unit of search, and their IDs come from the heading
+  (`runbooks/memory#fix`), so citations stay valid when other sections change.
+- **Loading is incremental.** Only changed sections are embedded again, and deleted ones are removed.
+- **Keyword and meaning search are combined** by rank (reciprocal rank fusion), because their scores
+  cannot be compared. Keywords match any word, since a query is a list of symptoms.
+- **Reranking stays on.** `gpt-6-luna` reorders the ten best and may drop all of them. It raised the
+  right section in the top 3 from 73% to 94%, for about 1.3 seconds and $0.0001 per search. If it
+  fails, the combined order is used.
+- **No vector index.** Comparing 66 rows is instant and exact. Add one at tens of thousands.
+- **The questions were written before any score was seen** and were not changed afterwards.
+- **The agent had to be told when to search.** Without that rule it made no search in 30 runs and still
+  scored 30 of 30, which shows the library does not leak answers. With it, accuracy is unchanged, it
+  takes 3 seconds longer, and the advice improves: for a slow provider it now warns against charging
+  customers twice. The evals do not measure that yet.
+- **Search costs are not in the agent's cost figure**; they add about $0.0002 per incident.

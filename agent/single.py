@@ -30,6 +30,9 @@ How to work:
 - Run independent checks in the same turn.
 - Many incidents are not caused by a deploy. Blame one only if its diff explains the errors you saw.
 - Test your best explanation against at least one other before you submit.
+- Once you have a likely cause, search the knowledge base with the symptoms, before you submit. Use
+  the runbook to test your explanation and to choose the action, and cite it if you followed it.
+  A past incident shows what was true then; only logs, metrics and diffs show what is true now.
 - If data you need is missing or the evidence fits several causes, submit "unknown" and say what is
   missing. A wrong cause is worse than "unknown". If everything is healthy, submit "no_fault".
 

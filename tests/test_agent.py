@@ -58,7 +58,7 @@ class ScriptedModel:
 
 def solve(model, tmp_path, case="missing-rate", budget=None):
     async def go():
-        alert, now, servers = recording.load(case, tmp_path)
+        alert, now, servers = recording.load(case, tmp_path, library=None)
         async with open_toolbox(servers) as toolbox:
             return await investigate(alert, toolbox, model, now=now, budget=budget)
 

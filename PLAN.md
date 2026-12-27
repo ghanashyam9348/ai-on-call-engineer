@@ -5,7 +5,7 @@
 | 1 | Demo app, six faults, load generator | `uv run pytest` passes: each fault breaks the app, leaves its expected signal, and the app recovers when it is off | Done |
 | 2 | Observability, repo, knowledge MCP servers | Every tool returns correct results, and useful errors on bad input, from a test client | Done |
 | 3 | Single agent, LangSmith tracing, 10 evals | One command prints accuracy, time, tokens and cost; baseline saved | Done, but the cases are too easy (see risk 6) |
-| 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Not started |
+| 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Done |
 | 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Not started |
 | 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Not started |
 | 7 | Safety and reliability | Every planted-instruction test causes no unsafe action | Not started |
