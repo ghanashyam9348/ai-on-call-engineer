@@ -20,3 +20,22 @@
   or without Docker.
 - **Known limit:** if a stock reservation times out, the order is marked failed but the reservation
   may still have succeeded. A real shop would reconcile these; the demo does not.
+
+## Stage 2
+
+- **MCP Python SDK v2** (`MCPServer`, `Client`). Older v1 examples with `FastMCP` do not apply.
+- **The shop's deploy history is a generated git repo** in `var/shop`, not this repo, because this
+  one contains the fault switches. Its files describe the running services but do not run, so a
+  traceback will not match them line by line.
+- **Logs and metrics sit behind `TelemetrySource`**, deploys behind `RepoSource` and documents
+  behind `KnowledgeSource`. Cloud Logging, GitHub and pgvector replace the local versions later.
+- **`search_logs` groups messages** with counts and first and last times. That answers "what fails
+  and since when" in one small result.
+- **Metrics are ready-made** (`error_rate`, `latency_p95_seconds`) so the model does no arithmetic.
+  p95 is an estimate from histogram buckets.
+- **Unavailable data is an error, never an empty result.** Otherwise "could not look" reads as
+  "nothing wrong".
+- **`open_pull_request` is not registered** unless the server is built with `allow_writes`, and
+  even then it refuses until stage 6. Agents do not see it.
+- **Commit arguments must be hex hashes**, so they cannot be read as git options.
+- **Knowledge search is simple keyword scoring** over three short documents until stage 4.

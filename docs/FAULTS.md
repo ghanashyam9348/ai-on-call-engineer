@@ -10,7 +10,11 @@ uv run python -m demo_app.load --rps 5 --seconds 20
 uv run python -m demo_app.faultctl off NAME
 ```
 
+Switching a fault also adds to the deploy history in `var/shop`. The slow gateway and the lock have
+no guilty deploy, and every fault gets a harmless "Tune health check interval" deploy as a decoy.
+
 Measured on Windows without Docker on 27 Dec 2026, 100 orders each. Healthy: 100% ok, p95 0.07s.
+Docker gave the same pattern.
 
 | Fault | Orders ok | Status codes | What to look for |
 | --- | --- | --- | --- |
