@@ -13,6 +13,10 @@ dependencies = [
   "opentelemetry-instrumentation-fastapi",
   "opentelemetry-instrumentation-httpx",
   "mcp>=2.4.1",
+  "langgraph>=1.3.6",
+  "langchain-openai>=1.8.11",
+  "langsmith>=0.18.3",
+  "python-dotenv>=1.2.5",
 ]
 
 [dependency-groups]

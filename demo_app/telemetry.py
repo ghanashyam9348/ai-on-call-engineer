@@ -5,6 +5,7 @@ Files: <dir>/logs/<service>.jsonl and <dir>/metrics/<service>.jsonl
 
 import json
 import logging
+import os
 import sys
 import uuid
 from datetime import UTC, datetime
@@ -47,8 +48,15 @@ class JsonFormatter(logging.Formatter):
             line["span_id"] = trace.format_span_id(span.span_id)
         line.update(getattr(record, "fields", {}))
         if record.exc_info:
-            line["exception"] = self.formatException(record.exc_info)
+            line["exception"] = _shorten_paths(self.formatException(record.exc_info))
         return json.dumps(line, default=str)
+
+
+def _shorten_paths(traceback: str) -> str:
+    """Make file paths relative: full ones can contain a user name, and logs go to a model."""
+    for folder in (sys.prefix, sys.base_prefix, os.getcwd()):
+        traceback = traceback.replace(folder + os.sep, "")
+    return traceback
 
 
 def _file_handler(path: Path) -> RotatingFileHandler:

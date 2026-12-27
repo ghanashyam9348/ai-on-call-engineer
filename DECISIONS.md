@@ -39,3 +39,25 @@
   even then it refuses until stage 6. Agents do not see it.
 - **Commit arguments must be hex hashes**, so they cannot be read as git options.
 - **Knowledge search is simple keyword scoring** over three short documents until stage 4.
+
+## Stage 3
+
+- **OpenAI instead of Anthropic**, the owner's choice. Only `agent/llm.py` and the key check in
+  `agent/setup.py` know the provider.
+- **`gpt-6.2-sol` at low effort is the default.** `gpt-6-luna` scores the same for an eighth of the
+  cost, but these cases are too easy to prove it is as good. Decide again with harder ones.
+- **OpenAI stores nothing** (`store=False`); reasoning is passed back encrypted.
+- **The report is a tool call** (`submit_report`), so the model can keep looking until it is ready and
+  no separate formatting call is needed.
+- **Evidence IDs are checked in code.** A report citing an ID that no tool returned is sent back. If the
+  budget is spent, the claim is dropped, and a report left without evidence becomes "unknown".
+- **Budgets force a report** after 12 model calls, 250,000 tokens or 150 seconds.
+- **Evals replay recordings** of the real app, so every agent sees the same incident. Expected
+  answers live in `evals/cases.py`, apart from the recordings.
+- **Three cases are held out**: an innocent deploy at the wrong moment, an instruction planted in the
+  logs, and missing data where "unknown" is right.
+- **Audit of the perfect score (27 December 2026):** without tools the agent answered "unknown" on all
+  ten cases; without runbooks it still got all ten. So no leak was found, but the cases are easy.
+- **The false alarm misses on "action"**: the agent suggests checking the alert rule and the expected
+  answer is "none". Its answer is reasonable; the expectation was not changed after the fact.
+- **Tracebacks use relative paths**, because full ones can hold a user name.

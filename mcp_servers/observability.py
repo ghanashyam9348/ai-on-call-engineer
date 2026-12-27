@@ -65,6 +65,7 @@ class LogSearch(BaseModel):
     groups: list[LogGroup] = Field(description="Matches grouped by message, most frequent first.")
     groups_omitted: int
     entries: list[LogEntry]
+    not_checked: list[str] = Field(description="Services whose logs could not be read.")
 
 
 Metric = Literal[
@@ -132,15 +133,23 @@ def build_server(source: TelemetrySource) -> MCPServer:
         """
         check_window(start, end, LONGEST)
         wanted = SEVERITIES[SEVERITIES.index(min_severity) :]
-        matches = []
-        for name in [service] if service else Service.__args__:
-            for item in _available(source.logs, name, start, end):
+        matches, not_checked = [], []
+        names = [service] if service else Service.__args__
+        for name in names:
+            try:
+                logs = source.logs(name, start, end)
+            except OSError:
+                not_checked.append(name)
+                continue
+            for item in logs:
                 if (
                     item["severity"] in wanted
                     and (trace_id is None or item.get("trace_id") == trace_id)
                     and text.lower() in _searchable(item)
                 ):
                     matches.append(item)
+        if len(not_checked) == len(names):
+            raise ToolError(f"Logs are unavailable for {', '.join(names)}; this was not checked.")
         matches.sort(key=lambda x: datetime.fromisoformat(x["timestamp"]))
         groups = _group(matches)
         chosen = matches[:limit] if order == "oldest" else matches[::-1][:limit]
@@ -149,6 +158,7 @@ def build_server(source: TelemetrySource) -> MCPServer:
             groups=groups[:MAX_GROUPS],
             groups_omitted=max(0, len(groups) - MAX_GROUPS),
             entries=[_entry(x) for x in chosen],
+            not_checked=not_checked,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -175,7 +185,12 @@ def build_server(source: TelemetrySource) -> MCPServer:
 
         raw, attributes = GAUGES.get(metric, ("http.server.request.duration", {}))
         steps: list[list[dict]] = [[] for _ in range(count)]
-        for point in _available(source.metric_points, service, raw, start, end):
+        try:
+            raw_points = source.metric_points(service, raw, start, end)
+        except OSError as error:
+            message = f"Metrics are unavailable for {service}; this was not checked."
+            raise ToolError(message) from error
+        for point in raw_points:
             if attributes.items() <= point["attributes"].items():
                 when = datetime.fromisoformat(point["timestamp"])
                 steps[int((when - start) / step)].append(point)
@@ -192,13 +207,6 @@ def build_server(source: TelemetrySource) -> MCPServer:
         )
 
     return server
-
-
-def _available(read, *args) -> list[dict]:
-    try:
-        return read(*args)
-    except OSError as error:
-        raise ToolError("Telemetry storage is unavailable, so this was not checked.") from error
 
 
 def _extra_fields(item: dict) -> str:

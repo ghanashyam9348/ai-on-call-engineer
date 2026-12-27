@@ -4,8 +4,8 @@ Investigates a production alert, names the root cause with evidence, proposes a 
 Design: `docs/DESIGN.md`. Stages and checks: `PLAN.md`. Choices: `DECISIONS.md`.
 
 ## Stack
-Python 3.11, uv, FastAPI, Postgres (psycopg 3), OpenTelemetry. MCP Python SDK v2. Later: LangGraph,
-LangSmith, pgvector, React, Terraform on GCP.
+Python 3.11, uv, FastAPI, Postgres (psycopg 3), OpenTelemetry. MCP Python SDK v2. LangGraph, OpenAI,
+LangSmith. Later: pgvector, React, Terraform on GCP.
 
 ## Commands
 - `uv sync` - install
@@ -14,6 +14,9 @@ LangSmith, pgvector, React, Terraform on GCP.
 - `uv run python -m demo_app.faultctl list|on NAME|off NAME|off-all` - switch faults
 - `uv run python -m demo_app.load --rps 5 --seconds 20` - generate load
 - `uv run python -m mcp_servers.call SERVER TOOL key=value` - call an MCP tool by hand
+- `uv run python -m agent.investigate` - investigate the running app (paid)
+- `uv run python -m evals.run [CASE ...] [--repeat 3] [--save NAME]` - score the agent (paid)
+- `uv run python -m evals.record [CASE ...]` - record incidents again
 - `uv run pytest` - tests (starts real services and Postgres)
 - `uv run ruff check . && uv run ruff format --check .` - lint
 
@@ -23,5 +26,6 @@ LangSmith, pgvector, React, Terraform on GCP.
 - Never commit secrets. Keys live in `.env` (ignored) or Secret Manager.
 - Record design choices in `DECISIONS.md`.
 - Telemetry must never reveal the answer: no fault names or "injected" wording in logs or metrics.
-- Agents must never see `demo_app/faultctl.py`, `demo_app/releases.py`, `docs/FAULTS.md` or expected eval answers.
+- Agents must never see `demo_app/faultctl.py`, `demo_app/releases.py`, `docs/FAULTS.md` or `evals/cases.py`.
+- Never tune prompts or tools on cases marked `held_out`.
 - Check current docs before using LangGraph, LangSmith or MCP APIs.

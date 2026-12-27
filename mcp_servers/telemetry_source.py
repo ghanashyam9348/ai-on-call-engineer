@@ -8,7 +8,10 @@ from typing import Protocol
 
 
 class TelemetrySource(Protocol):
-    """Both methods return dicts in the format written by demo_app/telemetry.py, oldest first."""
+    """Both methods return dicts in the format written by demo_app/telemetry.py, oldest first.
+
+    They raise OSError when the data cannot be read; an empty list means there was none.
+    """
 
     def logs(self, service: str, start: datetime, end: datetime) -> list[dict]: ...
 
@@ -29,10 +32,11 @@ class LocalTelemetry:
 
     def _read(self, kind: str, service: str, start: datetime, end: datetime) -> Iterator[dict]:
         folder = self.directory / kind
-        if not folder.is_dir():
-            raise FileNotFoundError(f"no telemetry at {folder}")
+        paths = sorted(folder.glob(f"{service}.jsonl*"), reverse=True)
+        if not paths:
+            raise FileNotFoundError(f"no telemetry for {service} at {folder}")
         # Rotated files are service.jsonl.2, service.jsonl.1, then service.jsonl (newest).
-        for path in sorted(folder.glob(f"{service}.jsonl*"), reverse=True):
+        for path in paths:
             with path.open(encoding="utf-8") as file:
                 for line in file:
                     try:
