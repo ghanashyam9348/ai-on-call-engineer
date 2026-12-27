@@ -82,3 +82,22 @@
   takes 3 seconds longer, and the advice improves: for a slow provider it now warns against charging
   customers twice. The evals do not measure that yet.
 - **Search costs are not in the agent's cost figure**; they add about $0.0002 per incident.
+
+## Harder eval cases (before stage 5)
+
+- **Ten hard cases were added**, four of them held out. They cover two faults at once, a slow leak with an
+  innocent deploy at the moment it fails, unrelated errors, vague errors, a guilty refactor, a sold-out
+  item, a fault already rolled back, an alert that blames the wrong release, and a traffic jump.
+- **Reports can name further faults** (`other_faults`). A cause counts only if every fault is found and
+  none is added.
+- **Depth is scored** (`detail`): does the report mention the specific thing, such as the job that held
+  the lock?
+- **Two cases edit the recorded logs**, to imitate logs that are noisier or vaguer than ours.
+- **Every miss was read before the scores were accepted**, and two cases changed as a result, neither
+  held out. For vague errors, "unknown" is now accepted, because nothing proves the lock; the depth
+  score still checks that the recount was noticed. For the sold-out item, inventory now logs why it
+  refuses a reservation, because before that nobody could have known; the case was recorded again.
+  The first scores were 93% (sol) and 90% (luna).
+- **For false alarms, telling the alert's owner is now an accepted action**, because our own runbook asks
+  for it. Stage 3 results were scored under the stricter rule.
+- **`gpt-6-luna` misses two faults and the sold-out item every time.** `gpt-6.2-sol` stays the default.

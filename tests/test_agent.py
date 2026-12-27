@@ -14,9 +14,9 @@ from agent.single import SUBMIT, Budget, investigate
 from agent.toolbox import open_toolbox
 from demo_app.faultctl import FAULTS
 from demo_app.releases import CAUSES
-from evals import recording
+from evals import edits, recording
 from evals.cases import CASES
-from evals.run import score, summary
+from evals.run import same_causes, score, summary
 
 KNOWN = {c.id: c for c in CASES}
 REPORT = {
@@ -158,9 +158,31 @@ def test_crashed_cases_count_as_wrong(tmp_path):
 
 def test_report_types_cover_every_case():
     for case in CASES:
-        for component in case.component.split("|"):
-            Report.model_validate(REPORT | {"component": component, "fault_type": case.fault_type})
-        assert case.fault is None or case.fault in FAULTS
+        for cause in "|".join(case.causes).split("|"):
+            component, fault_type = cause.split("/")
+            Report.model_validate(REPORT | {"component": component, "fault_type": fault_type})
+        assert set(case.faults) <= set(FAULTS)
+
+
+def test_every_cause_must_be_found_and_none_added():
+    two = ("payments/a", "inventory/b|unknown/b")
+    assert same_causes(two, ["inventory/b", "payments/a"])
+    assert same_causes(two, ["payments/a", "unknown/b"])
+    assert not same_causes(two, ["payments/a"])
+    assert not same_causes(two, ["payments/a", "inventory/b", "orders/c"])
+    assert not same_causes(("payments/a",), ["payments/a", "orders/c"])
+
+
+def test_log_edits():
+    def log(second, **more):
+        return {"timestamp": f"2026-01-01T00:00:{second:02}+00:00", "message": "m"} | more
+
+    logs = [log(0), log(20, exception="LockNotAvailable")]
+    noisy = edits.add_noise("payments", logs)
+    assert len(noisy) == 2 + 5
+    assert all(x in noisy for x in logs)
+    assert "Lock" not in json.dumps(edits.make_vague("inventory", logs))
+    assert edits.make_vague("orders", logs) == logs
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
@@ -170,10 +192,10 @@ def test_recordings_do_not_leak_the_answer(case):
     for secret in [case.id, *FAULTS, "_faults", "held_out", "key_evidence"]:
         assert secret not in text
     assert not re.search(r"[A-Za-z]:\\\\|Users", text), "a local path, which can hold a user name"
-    # The guilty deploy must be there to find, and must not be there when there is none.
-    for fault, cause in CAUSES.items():
-        saved = json.dumps(cause.new.strip().splitlines()[-1]).strip('"')
-        if fault == case.fault:
-            assert cause.message in text and saved in text.replace("\\\\", "\\")
-        elif cause.message != "Refresh exchange rates":  # also ordinary history
-            assert cause.message not in text
+    # A guilty deploy must be there to find, and there must be none when the cause is another.
+    for change in case.guilty_changes:
+        assert change.message in text
+    for change in CAUSES.values():
+        ordinary = change.message == "Refresh exchange rates"  # also in the older history
+        if change not in case.guilty_changes and not ordinary:
+            assert change.message not in text

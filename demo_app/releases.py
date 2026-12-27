@@ -161,9 +161,10 @@ class ReleaseHistory:
         if not self.deploys_file.exists():
             self._create()
 
-    def before_fault(self, name: str):
+    def before_fault(self, name: str, cause: Change | None = None):
+        """cause replaces the usual guilty change."""
         now = datetime.now(UTC)
-        cause = CAUSES.get(name)
+        cause = cause or CAUSES.get(name)
         others = [s for s in SERVICES if s != name.split("-")[0]]
         gap = timedelta(minutes=random.uniform(2, 8))  # noqa: S311
         self.harmless_deploy(random.choice(others), now - gap)  # noqa: S311

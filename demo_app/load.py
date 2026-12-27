@@ -22,8 +22,8 @@ class Result:
     seconds: float
 
 
-def run(orders_url: str, rps: float, seconds: float) -> list[Result]:
-    orders = zip(itertools.cycle(SKUS), itertools.cycle(CURRENCIES), strict=False)
+def run(orders_url: str, rps: float, seconds: float, skus: tuple[str, ...] = SKUS) -> list[Result]:
+    orders = zip(itertools.cycle(skus), itertools.cycle(CURRENCIES), strict=False)
 
     def send(client: httpx.Client, sku: str, currency: str) -> Result:
         start = time.perf_counter()

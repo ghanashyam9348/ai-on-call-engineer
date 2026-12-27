@@ -86,6 +86,10 @@ def build(settings: Settings):
                 (body.quantity, body.sku, body.quantity),
             ).fetchone()
             if row is None:
+                log.info(
+                    "reservation refused: unknown sku or not enough stock",
+                    extra={"fields": {"sku": body.sku, "quantity": body.quantity}},
+                )
                 raise HTTPException(409, "unknown sku or not enough stock")
             conn.execute(
                 "INSERT INTO reservations VALUES (%s, %s, %s)",

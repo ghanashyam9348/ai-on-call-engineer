@@ -13,18 +13,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from agent.schema import Alert
-from demo_app.faultctl import set_fault
-from demo_app.load import run, summarize
+from demo_app.load import summarize
 from demo_app.local import LocalStack
 from demo_app.releases import SERVICES, ReleaseHistory
 from evals import recording
-from evals.cases import CASES
+from evals.cases import CASES, Case
+from evals.incident import Incident
 from mcp_servers.repo import LocalRepo
 
-HEALTHY_S = 90
-BROKEN_S = 90
-ALERT_AFTER_S = 45
-RPS = 2
 KNOWN = {c.id: c for c in CASES}
 
 
@@ -41,54 +37,48 @@ def record(case_id: str) -> str:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         root = Path(temp)
         history = ReleaseHistory(root / "shop")
-        with LocalStack(root / "app", free_ports()) as stack, ThreadPoolExecutor(1) as pool:
+        with LocalStack(root / "app", free_ports()) as stack, ThreadPoolExecutor(4) as pool:
             time.sleep(6)  # let start-up metrics pass
-            start = datetime.now(UTC)
-            load = pool.submit(run, stack.urls["orders"], RPS, HEALTHY_S + BROKEN_S)
-            time.sleep(HEALTHY_S)
-            broken_at = datetime.now(UTC)
-            if case.prepare:
-                case.prepare(stack, history)
-            if case.fault:
-                set_fault(case.fault, True, history, stack.urls)
-            results = load.result()
+            incident = Incident(stack, history, pool)
+            case.play(incident)
+            results = incident.results()
             time.sleep(6)
             now = datetime.now(UTC)
         out = root / "out"
-        _copy_telemetry(root / "app" / "telemetry", out / "telemetry", start, now, case.hide)
+        _copy_telemetry(case, root / "app" / "telemetry", out / "telemetry", incident.start, now)
+        fired_at = incident.start + timedelta(seconds=case.alert_at)
         alert = Alert(
-            alert_id=f"alert-{broken_at:%Y%m%d-%H%M%S}",
-            title="orders: more than 5% of requests failed in the last minute",
+            alert_id=f"alert-{fired_at:%Y%m%d-%H%M%S}",
+            title=case.alert,
             service="orders",
-            fired_at=broken_at + timedelta(seconds=ALERT_AFTER_S),
+            fired_at=fired_at,
         )
         recording.save(case.id, out, alert, now, LocalRepo(root / "shop"))
     return f"{case.id}: {summarize(results)}"
 
 
-def _copy_telemetry(source: Path, target: Path, start: datetime, end: datetime, hide):
+def _copy_telemetry(case: Case, source: Path, target: Path, start: datetime, end: datetime):
     for path in source.glob("*/*.jsonl"):
-        if path.stem in hide:
+        kind, service = path.parent.name, path.stem
+        if service in case.hide:
             continue
-        lines = [
-            line
-            for line in path.read_text("utf-8").splitlines()
-            if start <= datetime.fromisoformat(json.loads(line)["timestamp"]) < end
-        ]
-        copy = target / path.parent.name / path.name
+        items = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+        items = [x for x in items if start <= datetime.fromisoformat(x["timestamp"]) < end]
+        if case.edit and kind == "logs":
+            items = case.edit(service, items)
+        copy = target / kind / path.name
         copy.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
+        copy.write_text("".join(json.dumps(x) + "\n" for x in items), "utf-8", newline="\n")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("cases", nargs="*", metavar="CASE")
     wanted = parser.parse_args().cases
     if unknown := set(wanted) - KNOWN.keys():
         parser.error(f"unknown case: {', '.join(unknown)}")
-    chosen = wanted or list(KNOWN)
     with ProcessPoolExecutor(5) as pool:
-        for line in pool.map(record, chosen):
+        for line in pool.map(record, wanted or KNOWN):
             print(line, flush=True)
 
 

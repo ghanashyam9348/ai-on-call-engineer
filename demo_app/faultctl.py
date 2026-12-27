@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from demo_app.local import PORTS
-from demo_app.releases import ReleaseHistory
+from demo_app.releases import Change, ReleaseHistory
 
 URLS = {name: f"http://127.0.0.1:{port}" for name, port in PORTS.items()}
 
@@ -54,12 +54,18 @@ def current_state(urls: dict[str, str] = URLS) -> dict[str, bool]:
     return state
 
 
-def set_fault(name: str, enabled: bool, history: ReleaseHistory, urls: dict[str, str] = URLS):
+def set_fault(
+    name: str,
+    enabled: bool,
+    history: ReleaseHistory,
+    urls: dict[str, str] = URLS,
+    cause: Change | None = None,
+):
     """Switch a fault and record the matching deploys. Does nothing if already in that state."""
     if current_state(urls)[name] == enabled:
         return
     if enabled:
-        history.before_fault(name)
+        history.before_fault(name, cause)
         switch(name, True, urls)
     else:
         switch(name, False, urls)
