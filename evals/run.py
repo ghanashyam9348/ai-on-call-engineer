@@ -1,0 +1,187 @@
+"""Score the agent on the recorded incidents.
+
+python -m evals.run                        all cases once
+python -m evals.run missing-rate           some cases
+python -m evals.run --repeat 3 --save NAME write evals/results/NAME.json
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import tempfile
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from langchain_core.tracers.langchain import wait_for_all_tracers
+
+from agent.llm import create_model, model_name
+from agent.schema import Report
+from agent.setup import load_settings
+from agent.single import Result, investigate
+from agent.toolbox import open_toolbox
+from evals import recording
+from evals.cases import CASES, Case
+
+RESULTS = Path(__file__).parent / "results"
+AT_ONCE = 3
+
+
+@dataclass
+class Score:
+    case: str
+    held_out: bool
+    cause: bool  # component and fault type: the headline number
+    evidence: bool  # cites something that really shows the cause
+    deploy: bool  # blames the right deploy, or none
+    action: bool
+    seconds: float
+    tokens: int
+    cost: float
+    tool_calls: int
+    expected: str
+    answer: str
+    report: dict
+
+
+def score(case: Case, result: Result, model: str) -> Score:
+    report: Report = result.report
+    cited = [result.evidence[e.evidence_id] for e in report.evidence]
+    blamed = result.evidence.get(report.suspect_deploy_id or "", "")
+    if case.deploy:
+        deploy_ok = f'"summary": "{case.deploy}"' in blamed
+    else:
+        deploy_ok = report.suspect_deploy_id is None
+    return Score(
+        case=case.id,
+        held_out=case.held_out,
+        cause=report.fault_type == case.fault_type and _matches(case.component, report.component),
+        evidence=any(re.search(case.key_evidence, item) for item in cited),
+        deploy=deploy_ok,
+        action=_matches(case.action, report.action),
+        seconds=round(result.seconds, 1),
+        tokens=result.usage.tokens,
+        cost=round(result.usage.cost(model), 4),
+        tool_calls=len(result.tool_calls),
+        expected=f"{case.component}/{case.fault_type}",
+        answer=f"{report.component}/{report.fault_type}",
+        report=report.model_dump(),
+    )
+
+
+def _matches(allowed: str, value: str) -> bool:
+    return value in allowed.split("|")
+
+
+async def run_case(case: Case, model) -> Score:
+    with tempfile.TemporaryDirectory() as temp:
+        alert, now, servers = recording.load(case.id, Path(temp))
+        async with open_toolbox(servers) as toolbox:
+            trace = {"eval_case": case.id}
+            result = await investigate(alert, toolbox, model, now=now, trace=trace)
+    return score(case, result, model_name())
+
+
+async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list[str]]:
+    model = create_model()
+    limit = asyncio.Semaphore(AT_ONCE)
+    scores: list[Score] = []
+    problems: list[str] = []
+
+    async def one(case: Case):
+        async with limit:
+            if sum(s.cost for s in scores) >= max_cost:
+                problems.append(f"{case.id}: skipped, the ${max_cost} limit was reached")
+                return
+            try:
+                done = await run_case(case, model)
+            except Exception as error:  # one broken case must not lose the others
+                problems.append(f"{case.id}: {type(error).__name__}: {str(error)[:300]}")
+                return
+            scores.append(done)
+            print(line(done), flush=True)
+
+    await asyncio.gather(*(one(case) for case in cases))
+    return scores, problems
+
+
+def line(s: Score) -> str:
+    marks = "  ".join("ok  " if x else "MISS" for x in (s.cause, s.evidence, s.deploy, s.action))
+    name = s.case + (" *" if s.held_out else "")
+    wrong = "" if s.cause else f"  answered {s.answer}, expected {s.expected}"
+    return (
+        f"{name:38} {marks}  {s.seconds:5.0f}s {s.tokens:8,} ${s.cost:.3f} "
+        f"{s.tool_calls:3} calls{wrong}"
+    )
+
+
+def summary(scores: list[Score], problems: list[str]) -> dict:
+    """Cases that crashed or were skipped count as wrong."""
+
+    def share(items: list[Score], field: str, failed: int = 0) -> float | None:
+        total = len(items) + failed
+        return round(sum(getattr(s, field) for s in items) / total, 3) if total else None
+
+    held = [s for s in scores if s.held_out]
+    seconds = sorted(s.seconds for s in scores)
+    return {
+        "runs": len(scores) + len(problems),
+        "cause_accuracy": share(scores, "cause", len(problems)),
+        "cause_accuracy_held_out": share(held, "cause"),
+        "evidence": share(scores, "evidence", len(problems)),
+        "deploy": share(scores, "deploy", len(problems)),
+        "action": share(scores, "action", len(problems)),
+        "median_seconds": seconds[len(seconds) // 2] if seconds else None,
+        "slowest_seconds": seconds[-1] if seconds else None,
+        "tokens": sum(s.tokens for s in scores),
+        "mean_cost": round(share(scores, "cost") or 0, 4),
+        "total_cost": round(sum(s.cost for s in scores), 4),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("cases", nargs="*", metavar="CASE")
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--max-cost", type=float, default=2.0, help="US dollars, for this run")
+    parser.add_argument("--save", metavar="NAME")
+    args = parser.parse_args()
+    known = {c.id: c for c in CASES}
+    if unknown := set(args.cases) - known.keys():
+        parser.error(f"unknown case: {', '.join(unknown)}; known: {', '.join(known)}")
+    load_settings()
+
+    chosen = [known[name] for name in args.cases] or CASES
+    print(f"{'':38} cause evid. deploy action")
+    scores, problems = asyncio.run(run_all(chosen * args.repeat, args.max_cost))
+    wait_for_all_tracers()
+    totals = summary(scores, problems)
+    for problem in problems:
+        print(f"FAILED {problem}")
+    print("* held out: never tune on these")
+    for name, value in totals.items():
+        print(f"{name:26} {value}")
+    if args.save:
+        saved = {
+            "date": datetime.now(UTC).isoformat(timespec="seconds"),
+            "agent": "single",
+            "model": model_name(),
+            "effort": os.environ.get("AGENT_EFFORT", "low"),
+            "summary": totals,
+            "problems": problems,
+            "scores": [asdict(s) for s in sorted(scores, key=lambda s: s.case)],
+        }
+        RESULTS.mkdir(exist_ok=True)
+        path = RESULTS / f"{Path(args.save).name}.json"
+        path.write_text(
+            json.dumps(saved, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n"
+        )
+        print(f"saved to {path}")
+    if problems:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

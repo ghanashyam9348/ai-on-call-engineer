@@ -165,11 +165,13 @@ class ReleaseHistory:
         now = datetime.now(UTC)
         cause = CAUSES.get(name)
         others = [s for s in SERVICES if s != name.split("-")[0]]
-        harmless = self._health_check_change(random.choice(others))  # noqa: S311
         gap = timedelta(minutes=random.uniform(2, 8))  # noqa: S311
-        self._deploy(harmless, now - gap)
+        self.harmless_deploy(random.choice(others), now - gap)  # noqa: S311
         if cause:
             self._deploy(cause, now)
+
+    def harmless_deploy(self, service: str, when: datetime):
+        self._deploy(self._health_check_change(service), when)
 
     def after_fault(self, name: str):
         cause = CAUSES.get(name)

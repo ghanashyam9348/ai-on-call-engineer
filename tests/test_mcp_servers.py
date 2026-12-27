@@ -187,7 +187,7 @@ def test_observability_bad_input(telemetry_server):
 def test_missing_telemetry_is_an_error_not_an_empty_result(tmp_path):
     server = observability.build_server(LocalTelemetry(tmp_path / "gone"))
     message = error(server, "search_logs", **window())
-    assert "was not checked" in message
+    assert "not checked" in message
     assert str(tmp_path) not in message
 
 
@@ -313,3 +313,15 @@ def test_command_line_arguments():
     assert (length, parsed["limit"], parsed["text"]) == (timedelta(hours=2), 5, "a=b")
     with pytest.raises(ValueError, match="key=value"):
         parse(["oops"])
+
+
+def test_one_unreadable_service_is_named(telemetry_server, tmp_path):
+    (tmp_path / "logs").mkdir()
+    line = json.dumps(log(1, "orders", "ERROR", "boom"))
+    (tmp_path / "logs" / "orders.jsonl").write_text(line, "utf-8")
+    server = observability.build_server(LocalTelemetry(tmp_path))
+    found = ok(server, "search_logs", **window())
+    assert (found["total_matches"], found["not_checked"]) == (1, ["inventory", "payments"])
+    assert "not checked" in error(server, "search_logs", **window(), service="payments")
+    broken = {"service": "orders", "metric": "memory_mb"}
+    assert "not checked" in error(server, "query_metrics", **broken, **window())

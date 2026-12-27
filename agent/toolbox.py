@@ -1,0 +1,71 @@
+"""Connects an agent to MCP servers and remembers which evidence it was shown."""
+
+import asyncio
+import json
+from contextlib import AsyncExitStack, asynccontextmanager
+
+from mcp import Client, MCPError
+
+ID_KEYS = ("log_id", "example_log_id", "evidence_id", "deploy_id", "commit", "passage_id")
+CALL_TIMEOUT_S = 30
+
+
+class Toolbox:
+    def __init__(self):
+        self.specs: list[dict] = []
+        self.instructions: list[str] = []
+        self.evidence: dict[str, str] = {}  # ID -> the item it came with, as JSON
+        self._owner: dict[str, Client] = {}
+
+    async def add(self, client: Client):
+        if client.instructions:
+            self.instructions.append(client.instructions)
+        for tool in (await client.list_tools()).tools:
+            self._owner[tool.name] = client
+            self.specs.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.input_schema,
+                    },
+                }
+            )
+
+    async def call(self, name: str, arguments: dict) -> tuple[str, bool]:
+        """Returns the result as text, and whether it is an error."""
+        if name not in self._owner:
+            return f"There is no tool named {name}.", True
+        try:
+            async with asyncio.timeout(CALL_TIMEOUT_S):
+                result = await self._owner[name].call_tool(name, arguments)
+        except (TimeoutError, MCPError):
+            return f"{name} did not answer, so this was not checked.", True
+        if result.is_error:
+            return result.content[0].text, True
+        self._remember(result.structured_content)
+        return json.dumps(result.structured_content, ensure_ascii=False), False
+
+    def _remember(self, value):
+        if isinstance(value, dict):
+            for key in ID_KEYS:
+                if value.get(key):
+                    text = json.dumps(value, ensure_ascii=False)
+                    # A commit appears in a deploy and in its diff: keep both.
+                    known = self.evidence.get(value[key], "")
+                    self.evidence[value[key]] = known if text in known else known + text
+            value = list(value.values())
+        if isinstance(value, list):
+            for item in value:
+                self._remember(item)
+
+
+@asynccontextmanager
+async def open_toolbox(servers: list):
+    """servers: anything mcp.Client accepts, such as a server object or a command."""
+    async with AsyncExitStack() as stack:
+        toolbox = Toolbox()
+        for server in servers:
+            await toolbox.add(await stack.enter_async_context(Client(server)))
+        yield toolbox
