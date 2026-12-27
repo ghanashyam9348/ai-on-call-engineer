@@ -15,7 +15,7 @@ LangSmith, pgvector. Later: React, Terraform on GCP.
 - `uv run python -m demo_app.load --rps 5 --seconds 20` - generate load
 - `uv run python -m mcp_servers.call SERVER TOOL key=value` - call an MCP tool by hand
 - `uv run python -m agent.investigate` - investigate the running app (paid)
-- `uv run python -m evals.run [CASE ...] [--repeat 3] [--save NAME]` - score the agent (paid)
+- `uv run python -m evals.run [CASE ...] [--set basic|hard] [--repeat 3] [--save NAME]` - score the agent (paid)
 - `uv run python -m evals.record [CASE ...]` - record incidents again
 - `docker compose up -d --wait knowledge-db && uv run python -m mcp_servers.library` - start and load the library
 - `uv run python -m evals.retrieval [--save]` - score library search (paid, under a cent)

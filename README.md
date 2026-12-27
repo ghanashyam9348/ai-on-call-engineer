@@ -64,20 +64,22 @@ change how long it reasons.
 uv run python -m evals.run --repeat 3 --save NAME
 ```
 
-This replays ten recorded incidents and stops starting new ones at $2 (`--max-cost`). Stage 3 baseline
-from 27 December 2026, three runs per case:
+This replays 20 recorded incidents and stops starting new ones at $2 (`--max-cost`). A full run of three
+each costs about $1.20, or $0.15 with `gpt-6-luna`. Use `--set basic` or `--set hard` for half of them.
+
+Results from 28 December 2026, 60 runs per model:
 
 | | gpt-6.2-sol | gpt-6-luna |
 | --- | --- | --- |
-| Correct cause | 30 of 30 | 30 of 30 |
-| Sensible action | 90% | 97% |
-| Median time | 10.6s | 7.1s |
-| Cost per incident | $0.017 | $0.002 |
+| Correct cause, 10 basic incidents | 30 of 30 | 30 of 30 |
+| Correct cause, 10 hard incidents | 30 of 30 | 24 of 30 |
+| Names the specific detail | 94% | 75% |
+| Sensible action | 100% | 97% |
+| Median time | 14.5s | 9.2s |
+| Cost per incident | $0.020 | $0.002 |
 
-**Do not read this as "100% accurate".** The cases are too easy to tell models apart. Without its tools
-the agent answers "unknown" every time, so it is not guessing.
-
-With the library in use, `gpt-6.2-sol` keeps 30 of 30 at 13.9s and $0.019 per incident.
+**Do not read this as "100% accurate".** These are 20 incidents that one person designed, on a small demo
+app. Without its tools the agent answers "unknown" every time, so it is not guessing.
 
 ## Score the library search
 

@@ -33,16 +33,30 @@ class Evidence(BaseModel):
     claim: str = Field(description="What it shows, in one sentence.")
 
 
+Component = Literal["orders", "inventory", "payments", "none", "unknown"]
+FaultType = Literal[tuple(FAULT_TYPES)]
+
+
+class OtherFault(BaseModel):
+    component: Component
+    fault_type: FaultType
+
+
 class Report(BaseModel):
     """The result of an investigation."""
 
     summary: str = Field(description="Cause and effect in two or three plain sentences.")
-    component: Literal["orders", "inventory", "payments", "none", "unknown"] = Field(
+    component: Component = Field(
         description="The service where the fault is, which may not be the one that alerted. For an "
         "outside provider, the service that calls it. 'none' if there is no fault."
     )
-    fault_type: Literal[tuple(FAULT_TYPES)] = Field(
+    fault_type: FaultType = Field(
         description="; ".join(f"{name}: {meaning}" for name, meaning in FAULT_TYPES.items())
+    )
+    other_faults: list[OtherFault] = Field(
+        default=[],
+        description="Further faults with their own separate cause. Usually empty. Never list "
+        "knock-on effects of the main fault.",
     )
     started_at: str | None = Field(description="When the errors began, ISO 8601.")
     evidence: list[Evidence] = Field(description="The two to five strongest pieces.")

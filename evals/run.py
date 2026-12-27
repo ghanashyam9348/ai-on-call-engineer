@@ -2,6 +2,7 @@
 
 python -m evals.run                        all cases once
 python -m evals.run missing-rate           some cases
+python -m evals.run --set hard             basic, hard or all
 python -m evals.run --repeat 3 --save NAME write evals/results/NAME.json
 """
 
@@ -23,7 +24,7 @@ from agent.setup import load_settings
 from agent.single import Result, investigate
 from agent.toolbox import open_toolbox
 from evals import recording
-from evals.cases import CASES, Case
+from evals.cases import BASIC, CASES, HARD, Case
 from mcp_servers.library import Library, open_library
 
 RESULTS = Path(__file__).parent / "results"
@@ -34,10 +35,12 @@ AT_ONCE = 3
 class Score:
     case: str
     held_out: bool
-    cause: bool  # component and fault type: the headline number
+    hard: bool
+    cause: bool  # every component and fault type, and no extra ones: the headline number
     evidence: bool  # cites something that really shows the cause
     deploy: bool  # blames the right deploy, or none
     action: bool
+    detail: bool | None  # mentions the specific thing at fault; None if the case has none
     seconds: float
     tokens: int
     cost: float
@@ -53,31 +56,38 @@ def score(case: Case, result: Result, model: str) -> Score:
     report: Report = result.report
     cited = [result.evidence[e.evidence_id] for e in report.evidence]
     blamed = result.evidence.get(report.suspect_deploy_id or "", "")
-    if case.deploy:
-        deploy_ok = f'"summary": "{case.deploy}"' in blamed
+    if case.guilty_changes:
+        deploy_ok = any(f'"summary": "{c.message}"' in blamed for c in case.guilty_changes)
     else:
         deploy_ok = report.suspect_deploy_id is None
+    answers = [f"{f.component}/{f.fault_type}" for f in [report, *report.other_faults]]
+    words = " ".join([report.summary, report.action_detail, *(e.claim for e in report.evidence)])
     return Score(
         case=case.id,
         held_out=case.held_out,
-        cause=report.fault_type == case.fault_type and _matches(case.component, report.component),
+        hard=case.hard,
+        cause=same_causes(case.causes, answers),
         evidence=any(re.search(case.key_evidence, item) for item in cited),
         deploy=deploy_ok,
-        action=_matches(case.action, report.action),
+        action=report.action in case.action.split("|"),
+        detail=bool(re.search(case.detail, words)) if case.detail else None,
         seconds=round(result.seconds, 1),
         tokens=result.usage.tokens,
         cost=round(result.usage.cost(model), 4),
         tool_calls=len(result.tool_calls),
         library_searches=result.tool_calls.count("search_knowledge"),
         library_cited=sum('"passage_id"' in item for item in cited),
-        expected=f"{case.component}/{case.fault_type}",
-        answer=f"{report.component}/{report.fault_type}",
+        expected=" + ".join(case.causes),
+        answer=" + ".join(answers),
         report=report.model_dump(),
     )
 
 
-def _matches(allowed: str, value: str) -> bool:
-    return value in allowed.split("|")
+def same_causes(expected: tuple[str, ...], answers: list[str]) -> bool:
+    """Every expected cause is named, and nothing else. Order does not matter."""
+    return len(set(answers)) == len(expected) and all(
+        any(answer in cause.split("|") for answer in answers) for cause in expected
+    )
 
 
 async def run_case(case: Case, model, library: Library) -> Score:
@@ -120,7 +130,10 @@ async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list
 
 
 def line(s: Score) -> str:
-    marks = "  ".join("ok  " if x else "MISS" for x in (s.cause, s.evidence, s.deploy, s.action))
+    marks = "  ".join(
+        "-   " if x is None else "ok  " if x else "MISS"
+        for x in (s.cause, s.evidence, s.deploy, s.action, s.detail)
+    )
     name = s.case + (" *" if s.held_out else "")
     wrong = "" if s.cause else f"  answered {s.answer}, expected {s.expected}"
     return (
@@ -137,11 +150,15 @@ def summary(scores: list[Score], problems: list[str]) -> dict:
         return round(sum(getattr(s, field) for s in items) / total, 3) if total else None
 
     held = [s for s in scores if s.held_out]
+    hard = [s for s in scores if s.hard]
     seconds = sorted(s.seconds for s in scores)
     return {
         "runs": len(scores) + len(problems),
         "cause_accuracy": share(scores, "cause", len(problems)),
+        "cause_accuracy_basic": share([s for s in scores if not s.hard], "cause"),
+        "cause_accuracy_hard": share(hard, "cause"),
         "cause_accuracy_held_out": share(held, "cause"),
+        "detail": share([s for s in scores if s.detail is not None], "detail"),
         "evidence": share(scores, "evidence", len(problems)),
         "deploy": share(scores, "deploy", len(problems)),
         "action": share(scores, "action", len(problems)),
@@ -158,6 +175,7 @@ def summary(scores: list[Score], problems: list[str]) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("cases", nargs="*", metavar="CASE")
+    parser.add_argument("--set", choices=("basic", "hard", "all"), default="all")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--max-cost", type=float, default=2.0, help="US dollars, for this run")
     parser.add_argument("--save", metavar="NAME")
@@ -167,8 +185,9 @@ def main():
         parser.error(f"unknown case: {', '.join(unknown)}; known: {', '.join(known)}")
     load_settings()
 
-    chosen = [known[name] for name in args.cases] or CASES
-    print(f"{'':38} cause evid. deploy action")
+    sets = {"basic": BASIC, "hard": HARD, "all": CASES}
+    chosen = [known[name] for name in args.cases] or sets[args.set]
+    print(f"{'':38} cause evid. deploy action detail")
     scores, problems = asyncio.run(run_all(chosen * args.repeat, args.max_cost))
     wait_for_all_tracers()
     totals = summary(scores, problems)
