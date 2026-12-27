@@ -1,0 +1,26 @@
+# AI On-Call Engineer
+
+Investigates a production alert, names the root cause with evidence, proposes a fix a person approves.
+Design: `docs/DESIGN.md`. Stages and checks: `PLAN.md`. Choices: `DECISIONS.md`.
+
+## Stack
+Python 3.11, uv, FastAPI, Postgres (psycopg 3), OpenTelemetry. Later: MCP Python SDK, LangGraph,
+LangSmith, pgvector, React, Terraform on GCP.
+
+## Commands
+- `uv sync` - install
+- `uv run python -m demo_app.local` - run the demo app without Docker
+- `docker compose up --build` - run it with Docker
+- `uv run python -m demo_app.faultctl list|on NAME|off NAME|off-all` - switch faults
+- `uv run python -m demo_app.load --rps 5 --seconds 20` - generate load
+- `uv run pytest` - tests (starts real services and Postgres)
+- `uv run ruff check . && uv run ruff format --check .` - lint
+
+## Rules
+- One stage at a time; a stage is done only when its check in `PLAN.md` passes.
+- Run tests before saying done. Never weaken or delete a test to make it pass.
+- Never commit secrets. Keys live in `.env` (ignored) or Secret Manager.
+- Record design choices in `DECISIONS.md`.
+- Telemetry must never reveal the answer: no fault names or "injected" wording in logs or metrics.
+- Agents must never see `demo_app/faultctl.py`, `docs/FAULTS.md` or expected eval answers.
+- Check current docs before using LangGraph, LangSmith or MCP APIs.

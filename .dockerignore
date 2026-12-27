@@ -1,0 +1,6 @@
+.venv
+var
+.git
+.env
+tests
+docs
