@@ -1,0 +1,36 @@
+# Demo only: the database has no published port and services bind to this machine.
+x-service: &service
+  build: .
+  image: oncall-demo
+  volumes: ["./var/telemetry:/app/var/telemetry"]
+  depends_on:
+    postgres: { condition: service_healthy }
+  environment:
+    HOST: 0.0.0.0
+    PORT: "8000"
+    DATABASE_URL: postgresql://postgres@postgres:5432/postgres
+    INVENTORY_URL: http://inventory:8000
+    PAYMENTS_URL: http://payments:8000
+    FAULTS_ENABLED: "true"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+  orders:
+    <<: *service
+    command: orders
+    ports: ["127.0.0.1:8001:8000"]
+  inventory:
+    <<: *service
+    command: inventory
+    ports: ["127.0.0.1:8002:8000"]
+  payments:
+    <<: *service
+    command: payments
+    ports: ["127.0.0.1:8003:8000"]
