@@ -8,6 +8,7 @@ import pgserver
 import psycopg
 import pytest
 
+from agent.schema import FAULT_TYPES
 from demo_app.faultctl import FAULTS
 from demo_app.releases import CAUSES
 from evals.cases import CASES
@@ -138,7 +139,8 @@ def test_retrieval_scoring():
 def test_documents_do_not_contain_eval_answers():
     text = " ".join(p.full_text() for p in read_passages(Path("knowledge"))).lower()
     forbidden = [*FAULTS, *(c.id for c in CASES), *(c.message.lower() for c in CAUSES.values())]
+    forbidden += [change.message.lower() for c in CASES for change in c.guilty_changes]
     forbidden += ["8099", "stock recount", "stock-recount", "eur", "exchange rate", "label"]
-    forbidden += ["card network", "card-network", "getconn", *(c.fault_type for c in CASES)]
+    forbidden += ["card network", "card-network", "getconn", *FAULT_TYPES]
     found = [f for f in forbidden if re.search(rf"\b{re.escape(f)}\b", text)]
     assert [f for f in found if f != "unknown"] == []  # an ordinary word
