@@ -3,7 +3,7 @@
 | # | Stage | Pass/fail check | Status |
 | --- | --- | --- | --- |
 | 1 | Demo app, six faults, load generator | `uv run pytest` passes: each fault breaks the app, leaves its expected signal, and the app recovers when it is off | Done |
-| 2 | Observability, repo, knowledge MCP servers | Every tool returns correct results, and useful errors on bad input, from a test client | Not started |
+| 2 | Observability, repo, knowledge MCP servers | Every tool returns correct results, and useful errors on bad input, from a test client | Done |
 | 3 | Single agent, LangSmith tracing, 10 evals | One command prints accuracy, time, tokens and cost; baseline saved | Not started |
 | 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Not started |
 | 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Not started |
@@ -15,10 +15,11 @@ Stage 1 passes both with and without Docker. `docs/FAULTS.md` has commands and e
 
 ## Unclear or risky points in the design
 
-1. **Answers can leak through the code.** `get_diff` on this repo would show the fault switches.
-   Stage 2 needs a separate demo repo, or a deploy history holding only realistic diffs.
-2. **Faults need deploys.** The Code agent links onset to a deploy, but switching a fault makes no
-   commit. Stage 2 must pair relevant faults with a deploy record, plus innocent decoy deploys.
+1. **Answers can leak.** Solved for code in stage 2 with a separate deploy history. Stage 3 must
+   also start every eval case with fresh logs and history, or earlier faults and their reverts
+   become hints.
+2. **Faults need deploys.** Solved in stage 2: four faults come from a deploy, two do not, and each
+   also gets a harmless deploy just before it.
 3. **Not every fault has a rollback or config fix.** Lock contention may need an operator action.
    The report must be able to say "no pull request fixes this".
 4. **The repo server holds both read and write tools.** The write credential should exist only in

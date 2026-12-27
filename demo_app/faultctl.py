@@ -2,12 +2,16 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 import httpx
 
 from demo_app.local import PORTS
+from demo_app.releases import ReleaseHistory
 
 URLS = {name: f"http://127.0.0.1:{port}" for name, port in PORTS.items()}
+
+HISTORY_DIR = Path("var/shop")
 
 # name -> (service that causes it, what to look for)
 FAULTS = {
@@ -43,10 +47,27 @@ def switch(name: str, enabled: bool, urls: dict[str, str] = URLS):
     httpx.put(url, json={"enabled": enabled}, timeout=10).raise_for_status()
 
 
-def show(urls: dict[str, str] = URLS):
+def current_state(urls: dict[str, str] = URLS) -> dict[str, bool]:
     state = {}
     for url in urls.values():
         state |= httpx.get(f"{url}/_faults", timeout=10).raise_for_status().json()
+    return state
+
+
+def set_fault(name: str, enabled: bool, history: ReleaseHistory, urls: dict[str, str] = URLS):
+    """Switch a fault and record the matching deploys. Does nothing if already in that state."""
+    if current_state(urls)[name] == enabled:
+        return
+    if enabled:
+        history.before_fault(name)
+        switch(name, True, urls)
+    else:
+        switch(name, False, urls)
+        history.after_fault(name)
+
+
+def show(urls: dict[str, str] = URLS):
+    state = current_state(urls)
     for name, (_, signal) in FAULTS.items():
         print(f"{'ON ' if state[name] else 'off'}  {name:26} {signal}")
 
@@ -61,10 +82,11 @@ def main():
     args = parser.parse_args()
     try:
         if args.command in ("on", "off"):
-            switch(args.name, args.command == "on")
+            set_fault(args.name, args.command == "on", ReleaseHistory(HISTORY_DIR))
         elif args.command == "off-all":
+            history = ReleaseHistory(HISTORY_DIR)
             for name in FAULTS:
-                switch(name, False)
+                set_fault(name, False, history)
         show()
     except httpx.HTTPError as error:
         sys.exit(f"Could not reach the demo app ({error}). Is it running?")

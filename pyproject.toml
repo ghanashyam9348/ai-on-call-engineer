@@ -12,6 +12,7 @@ dependencies = [
   "opentelemetry-sdk",
   "opentelemetry-instrumentation-fastapi",
   "opentelemetry-instrumentation-httpx",
+  "mcp>=2.4.1",
 ]
 
 [dependency-groups]
