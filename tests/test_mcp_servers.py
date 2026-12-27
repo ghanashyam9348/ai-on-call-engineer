@@ -2,13 +2,12 @@ import asyncio
 import json
 import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from mcp import Client, StdioServerParameters
 
 from demo_app.releases import CAUSES, ReleaseHistory
-from mcp_servers import knowledge, observability, repo
+from mcp_servers import knowledge, library, observability, repo
 from mcp_servers.call import parse
 from mcp_servers.telemetry_source import LocalTelemetry
 
@@ -271,24 +270,38 @@ def test_opening_pull_requests_is_disabled(history, repo_server):
 # --- knowledge ---
 
 
+class FakeLibrary:
+    def __init__(self, found=()):
+        self.found = list(found)
+
+    def search(self, query, limit):
+        if query == "down":
+            raise OSError("postgresql://secret-host")
+        return self.found[:limit]
+
+
+PASSAGE = library.Passage(passage_id="a#b", document="A", heading="B", text="c")
+
+
 @pytest.fixture
 def knowledge_server():
-    return knowledge.build_server(knowledge.MarkdownFiles(Path("knowledge")))
+    return knowledge.build_server(FakeLibrary([PASSAGE] * 4))
 
 
 def test_search_knowledge(knowledge_server):
-    found = ok(knowledge_server, "search_knowledge", query="lock timeout, session holds rows")
-    assert found["passages"][0]["heading"] == "Statements wait for a lock"
-    assert len(ok(knowledge_server, "search_knowledge", query="service", limit=1)["passages"]) == 1
-    assert ok(knowledge_server, "search_knowledge", query="zebra")["passages"] == []
+    found = ok(knowledge_server, "search_knowledge", query="slow")["passages"]
+    assert len(found) == 3
+    assert found[0]["passage_id"] == "a#b"
+    empty = knowledge.build_server(FakeLibrary())
+    assert ok(empty, "search_knowledge", query="slow")["passages"] == []
 
 
-def test_knowledge_bad_input(knowledge_server, tmp_path):
+def test_knowledge_bad_input(knowledge_server):
     assert "query" in error(knowledge_server, "search_knowledge", query="")
     assert "at least one word" in error(knowledge_server, "search_knowledge", query="???")
     assert "limit" in error(knowledge_server, "search_knowledge", query="slow", limit=99)
-    empty = knowledge.build_server(knowledge.MarkdownFiles(tmp_path))
-    assert "was not checked" in error(empty, "search_knowledge", query="slow")
+    message = error(knowledge_server, "search_knowledge", query="down")
+    assert "not checked" in message and "secret-host" not in message
 
 
 # --- all servers ---
@@ -303,7 +316,9 @@ def test_every_tool_is_described_and_read_only(telemetry_server, repo_server, kn
 
 @pytest.mark.parametrize("name", ["observability", "repo", "knowledge"])
 def test_servers_run_over_stdio(name):
-    process = StdioServerParameters(command=sys.executable, args=["-m", f"mcp_servers.{name}"])
+    process = StdioServerParameters(
+        command=sys.executable, args=["-m", f"mcp_servers.{name}"], env={"OPENAI_API_KEY": "unused"}
+    )
     assert tool_names(process)
 
 

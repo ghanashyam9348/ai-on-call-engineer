@@ -3,8 +3,8 @@
 Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
 a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
 
-**Status:** stage 3 of 8. One agent investigates alerts and reports a cause with evidence. It cannot
-change anything yet.
+**Status:** stage 4 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
+cause with evidence. It cannot change anything yet.
 
 ## Run the demo app
 
@@ -42,6 +42,13 @@ uv run python -m mcp_servers.call knowledge search_knowledge "query=lock timeout
 Put `OPENAI_API_KEY` in `.env`, and `LANGSMITH_API_KEY` too if you want traces. Logs, metrics and
 diffs of the demo app are sent to both services.
 
+Start the library of runbooks and load it (repeat the second command after editing `knowledge/`):
+
+```
+docker compose up -d --wait knowledge-db
+uv run python -m mcp_servers.library
+```
+
 With the app running and a fault switched on, send some load, then:
 
 ```
@@ -57,8 +64,8 @@ change how long it reasons.
 uv run python -m evals.run --repeat 3 --save NAME
 ```
 
-This replays ten recorded incidents and stops starting new ones at $2 (`--max-cost`). Baseline from
-27 December 2026, three runs per case:
+This replays ten recorded incidents and stops starting new ones at $2 (`--max-cost`). Stage 3 baseline
+from 27 December 2026, three runs per case:
 
 | | gpt-6.2-sol | gpt-6-luna |
 | --- | --- | --- |
@@ -69,3 +76,20 @@ This replays ten recorded incidents and stops starting new ones at $2 (`--max-co
 
 **Do not read this as "100% accurate".** The cases are too easy to tell models apart. Without its tools
 the agent answers "unknown" every time, so it is not guessing.
+
+With the library in use, `gpt-6.2-sol` keeps 30 of 30 at 13.9s and $0.019 per incident.
+
+## Score the library search
+
+`uv run python -m evals.retrieval` asks 33 questions that have an answer and 5 that do not. Results from
+28 December 2026 on 66 sections:
+
+| Search | Right document in top 3 | Right section in top 3 | Section first | Time |
+| --- | --- | --- | --- | --- |
+| Keyword | 52% | 46% | 18% | 14 ms |
+| Meaning | 76% | 73% | 55% | 387 ms |
+| Both combined | 79% | 73% | 46% | 395 ms |
+| **Combined, then reranked** | **97%** | **94%** | **85%** | 1784 ms |
+
+One person wrote both the documents and the questions, so expect lower numbers on real ones. For
+questions that nothing answers, the search still returns something about half the time.

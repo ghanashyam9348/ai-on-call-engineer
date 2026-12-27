@@ -17,6 +17,7 @@ dependencies = [
   "langchain-openai>=1.8.11",
   "langsmith>=0.18.3",
   "python-dotenv>=1.2.5",
+  "openai>=3.76.1",
 ]
 
 [dependency-groups]

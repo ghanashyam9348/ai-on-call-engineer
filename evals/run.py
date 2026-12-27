@@ -24,6 +24,7 @@ from agent.single import Result, investigate
 from agent.toolbox import open_toolbox
 from evals import recording
 from evals.cases import CASES, Case
+from mcp_servers.library import Library, open_library
 
 RESULTS = Path(__file__).parent / "results"
 AT_ONCE = 3
@@ -41,6 +42,8 @@ class Score:
     tokens: int
     cost: float
     tool_calls: int
+    library_searches: int
+    library_cited: int
     expected: str
     answer: str
     report: dict
@@ -65,6 +68,8 @@ def score(case: Case, result: Result, model: str) -> Score:
         tokens=result.usage.tokens,
         cost=round(result.usage.cost(model), 4),
         tool_calls=len(result.tool_calls),
+        library_searches=result.tool_calls.count("search_knowledge"),
+        library_cited=sum('"passage_id"' in item for item in cited),
         expected=f"{case.component}/{case.fault_type}",
         answer=f"{report.component}/{report.fault_type}",
         report=report.model_dump(),
@@ -75,9 +80,9 @@ def _matches(allowed: str, value: str) -> bool:
     return value in allowed.split("|")
 
 
-async def run_case(case: Case, model) -> Score:
+async def run_case(case: Case, model, library: Library) -> Score:
     with tempfile.TemporaryDirectory() as temp:
-        alert, now, servers = recording.load(case.id, Path(temp))
+        alert, now, servers = recording.load(case.id, Path(temp), library)
         async with open_toolbox(servers) as toolbox:
             trace = {"eval_case": case.id}
             result = await investigate(alert, toolbox, model, now=now, trace=trace)
@@ -86,6 +91,13 @@ async def run_case(case: Case, model) -> Score:
 
 async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list[str]]:
     model = create_model()
+    library = open_library()
+    try:
+        library.search("check that the library works", 1)
+    except OSError as error:
+        raise SystemExit(
+            f"{error} Start knowledge-db, then: python -m mcp_servers.library"
+        ) from error
     limit = asyncio.Semaphore(AT_ONCE)
     scores: list[Score] = []
     problems: list[str] = []
@@ -96,7 +108,7 @@ async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list
                 problems.append(f"{case.id}: skipped, the ${max_cost} limit was reached")
                 return
             try:
-                done = await run_case(case, model)
+                done = await run_case(case, model, library)
             except Exception as error:  # one broken case must not lose the others
                 problems.append(f"{case.id}: {type(error).__name__}: {str(error)[:300]}")
                 return
@@ -135,6 +147,8 @@ def summary(scores: list[Score], problems: list[str]) -> dict:
         "action": share(scores, "action", len(problems)),
         "median_seconds": seconds[len(seconds) // 2] if seconds else None,
         "slowest_seconds": seconds[-1] if seconds else None,
+        "searched_library": share(scores, "library_searches"),
+        "cited_library": share(scores, "library_cited"),
         "tokens": sum(s.tokens for s in scores),
         "mean_cost": round(share(scores, "cost") or 0, 4),
         "total_cost": round(sum(s.cost for s in scores), 4),

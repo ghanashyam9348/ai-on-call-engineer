@@ -13,6 +13,7 @@ from agent.setup import load_settings
 from agent.single import Result, investigate
 from agent.toolbox import open_toolbox
 from mcp_servers import knowledge, observability, repo
+from mcp_servers.library import open_library
 from mcp_servers.telemetry_source import LocalTelemetry
 
 
@@ -49,7 +50,7 @@ async def run() -> str:
     servers = [
         observability.build_server(LocalTelemetry(Path("var/telemetry"))),
         repo.build_server(repo.LocalRepo(Path("var/shop"))),
-        knowledge.build_server(knowledge.MarkdownFiles(Path("knowledge"))),
+        knowledge.build_server(open_library()),
     ]
     async with open_toolbox(servers) as toolbox:
         return show(await investigate(alert, toolbox, create_model()), model_name())

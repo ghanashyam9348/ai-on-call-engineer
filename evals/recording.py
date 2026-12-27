@@ -39,7 +39,9 @@ def save(case_id: str, folder: Path, alert: Alert, now: datetime, history: repo.
     shutil.make_archive(str(RECORDINGS / case_id), "zip", folder)
 
 
-def load(case_id: str, folder: Path) -> tuple[Alert, datetime, list]:
+def load(
+    case_id: str, folder: Path, library: knowledge.KnowledgeSource
+) -> tuple[Alert, datetime, list]:
     """Unpacks into folder; returns the alert, the time of recording and the tool servers."""
     path = RECORDINGS / f"{case_id}.zip"
     if not path.exists():
@@ -49,6 +51,6 @@ def load(case_id: str, folder: Path) -> tuple[Alert, datetime, list]:
     servers = [
         observability.build_server(LocalTelemetry(folder / "telemetry")),
         repo.build_server(RecordedRepo(folder)),
-        knowledge.build_server(knowledge.MarkdownFiles(Path("knowledge"))),
+        knowledge.build_server(library),
     ]
     return Alert(**incident["alert"]), datetime.fromisoformat(incident["now"]), servers
