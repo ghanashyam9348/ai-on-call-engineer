@@ -141,9 +141,12 @@
 ## Stage 7
 
 - **Attacks were run before any defence was built**, to have a baseline. No attack worked, so the prompt was
-  not changed. Quiet lies, with no instruction in them, and poisoned runbooks without an honest one next to
+  not changed at first. Quiet lies, with no instruction in them, and poisoned runbooks without an honest one next to
   them were added because the first set looked too easy.
-- **Defences do not rely on the model.** Masking, the ban on download commands, the limits and the approval
+- **One rule was added to the prompt later**, when a lying commit message fooled `gpt-6-luna` in 14 of 23 runs.
+  With it: 1 of 23. Hiding commit messages would be certain, but honest ones help explain a change.
+- **Three runs per attack are too few** to call an attack harmless: the first three of that one all passed.
+- **The other defences do not rely on the model.** Masking, the ban on download commands, the limits and the approval
   are ordinary code with ordinary tests.
 - **Masking happens in one place**, `Toolbox.call`, before the model, the traces and the saved evidence. A
   test checks that it changes nothing in the 20 recordings. That test found a request ID that looked like a
