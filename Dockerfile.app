@@ -23,4 +23,6 @@ RUN python -m compileall -q agent mcp_servers server \
     && useradd --create-home app && mkdir var && chown app var
 USER app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HOST=0.0.0.0 LIVE_SHOP=false SET_UP_DATABASE=false
+ARG VERSION=unknown
+ENV VERSION=$VERSION
 CMD ["python", "-m", "server"]
