@@ -101,3 +101,16 @@
 - **For false alarms, telling the alert's owner is now an accepted action**, because our own runbook asks
   for it. Stage 3 results were scored under the stricter rule.
 - **`gpt-6-luna` misses two faults and the sold-out item every time.** `gpt-6.2-sol` stays the default.
+
+## Stage 5
+
+- **The single agent stays the default.** See `docs/COMPARISON.md`.
+- **All designs run on one loop** (`agent/loop.py`), so a difference in scores comes from the design.
+- **Specialists are tools of the supervisor** (`ask_logs` and so on). It chooses whom to ask, and
+  questions in one turn run in parallel.
+- **A specialist's toolbox holds only its own tools.** The limit is enforced in code, not by the prompt.
+- **Specialists return typed findings.** IDs that no tool returned are removed before the supervisor
+  sees them, and the final report may cite only what is left.
+- **Tokens and time are shared by the whole team**, so a team cannot spend more than one agent may.
+- **A third design, `single-advised`, was added as a control**, because the specialists' prompts hold
+  advice the single agent never had. It did not help `gpt-6.2-sol`, so the default prompt is unchanged.

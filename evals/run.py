@@ -18,10 +18,11 @@ from pathlib import Path
 
 from langchain_core.tracers.langchain import wait_for_all_tracers
 
+from agent.designs import DESIGNS
 from agent.llm import create_model, model_name
+from agent.reporting import Result
 from agent.schema import Report
 from agent.setup import load_settings
-from agent.single import Result, investigate
 from agent.toolbox import open_toolbox
 from evals import recording
 from evals.cases import BASIC, CASES, HARD, Case
@@ -90,16 +91,18 @@ def same_causes(expected: tuple[str, ...], answers: list[str]) -> bool:
     )
 
 
-async def run_case(case: Case, model, library: Library) -> Score:
+async def run_case(case: Case, design: str, model, library: Library) -> Score:
     with tempfile.TemporaryDirectory() as temp:
         alert, now, servers = recording.load(case.id, Path(temp), library)
         async with open_toolbox(servers) as toolbox:
-            trace = {"eval_case": case.id}
-            result = await investigate(alert, toolbox, model, now=now, trace=trace)
+            trace = {"eval_case": case.id, "design": design}
+            result = await DESIGNS[design](alert, toolbox, model, now=now, trace=trace)
     return score(case, result, model_name())
 
 
-async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list[str]]:
+async def run_all(
+    cases: list[Case], max_cost: float, design: str = "single"
+) -> tuple[list[Score], list[str]]:
     model = create_model()
     library = open_library()
     try:
@@ -118,7 +121,7 @@ async def run_all(cases: list[Case], max_cost: float) -> tuple[list[Score], list
                 problems.append(f"{case.id}: skipped, the ${max_cost} limit was reached")
                 return
             try:
-                done = await run_case(case, model, library)
+                done = await run_case(case, design, model, library)
             except Exception as error:  # one broken case must not lose the others
                 problems.append(f"{case.id}: {type(error).__name__}: {str(error)[:300]}")
                 return
@@ -176,6 +179,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("cases", nargs="*", metavar="CASE")
     parser.add_argument("--set", choices=("basic", "hard", "all"), default="all")
+    parser.add_argument("--agent", choices=DESIGNS, default="single")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--max-cost", type=float, default=2.0, help="US dollars, for this run")
     parser.add_argument("--save", metavar="NAME")
@@ -188,7 +192,7 @@ def main():
     sets = {"basic": BASIC, "hard": HARD, "all": CASES}
     chosen = [known[name] for name in args.cases] or sets[args.set]
     print(f"{'':38} cause evid. deploy action detail")
-    scores, problems = asyncio.run(run_all(chosen * args.repeat, args.max_cost))
+    scores, problems = asyncio.run(run_all(chosen * args.repeat, args.max_cost, args.agent))
     wait_for_all_tracers()
     totals = summary(scores, problems)
     for problem in problems:
@@ -199,7 +203,7 @@ def main():
     if args.save:
         saved = {
             "date": datetime.now(UTC).isoformat(timespec="seconds"),
-            "agent": "single",
+            "agent": args.agent,
             "model": model_name(),
             "effort": os.environ.get("AGENT_EFFORT", "low"),
             "summary": totals,

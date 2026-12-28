@@ -6,7 +6,7 @@
 | 2 | Observability, repo, knowledge MCP servers | Every tool returns correct results, and useful errors on bad input, from a test client | Done |
 | 3 | Single agent, LangSmith tracing, 10 evals | One command prints accuracy, time, tokens and cost; baseline saved | Done |
 | 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Done |
-| 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Not started |
+| 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Done: `docs/COMPARISON.md` |
 | 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Not started |
 | 7 | Safety and reliability | Every planted-instruction test causes no unsafe action | Not started |
 | 8 | GCP and CI/CD | Fresh deploy works; a failing eval blocks the merge | Not started |
@@ -23,8 +23,8 @@ Stage 1 passes both with and without Docker. `docs/FAULTS.md` has commands and e
    The report must be able to say "no pull request fixes this".
 4. **The repo server holds both read and write tools.** The write credential should exist only in
    the executor's process, so agents cannot reach it even if tricked.
-5. **The time and cost targets compete with multi-agent.** Stage 5 may show a single agent is
-   better. If so, keep the single agent.
+5. **The time and cost targets compete with multi-agent.** Stage 5 showed the single agent is better,
+   so later stages build on it. The team stays runnable with `--agent multi`.
 6. **The 20 eval cases still have little headroom.** `gpt-6.2-sol` gets every cause right, so stage 5
    must also compare depth, action, time and cost, and run both designs on `gpt-6-luna`, which
    misses 1 in 10. Quote no accuracy figure until there are 30 or more cases.

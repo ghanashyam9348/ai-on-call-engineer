@@ -3,14 +3,16 @@
 Costs a few cents per run. Reads var/telemetry and var/shop.
 """
 
+import argparse
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agent.designs import DESIGNS
 from agent.llm import create_model, model_name
+from agent.reporting import Result
 from agent.schema import Alert
 from agent.setup import load_settings
-from agent.single import Result, investigate
 from agent.toolbox import open_toolbox
 from mcp_servers import knowledge, observability, repo
 from mcp_servers.library import open_library
@@ -39,7 +41,7 @@ def show(result: Result, model: str) -> str:
     return "\n".join(lines)
 
 
-async def run() -> str:
+async def run(design: str) -> str:
     now = datetime.now(UTC)
     alert = Alert(
         alert_id=f"manual-{now:%Y%m%d-%H%M%S}",
@@ -53,12 +55,15 @@ async def run() -> str:
         knowledge.build_server(open_library()),
     ]
     async with open_toolbox(servers) as toolbox:
-        return show(await investigate(alert, toolbox, create_model()), model_name())
+        return show(await DESIGNS[design](alert, toolbox, create_model()), model_name())
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split(":")[0])
+    parser.add_argument("--agent", choices=DESIGNS, default="single")
+    args = parser.parse_args()
     load_settings()
-    print(asyncio.run(run()))
+    print(asyncio.run(run(args.agent)))
 
 
 if __name__ == "__main__":

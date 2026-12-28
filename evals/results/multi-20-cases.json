@@ -1,0 +1,1191 @@
+{
+ "date": "2026-12-28T05:39:42+00:00",
+ "agent": "multi",
+ "model": "gpt-6.2-sol",
+ "effort": "low",
+ "summary": {
+  "runs": 20,
+  "cause_accuracy": 0.8,
+  "cause_accuracy_basic": 0.8,
+  "cause_accuracy_hard": 0.8,
+  "cause_accuracy_held_out": 1.0,
+  "detail": 0.833,
+  "evidence": 1.0,
+  "deploy": 0.9,
+  "action": 0.85,
+  "median_seconds": 47.7,
+  "slowest_seconds": 64.4,
+  "searched_library": 2.25,
+  "cited_library": 0.8,
+  "tokens": 1083414,
+  "mean_cost": 0.129,
+  "total_cost": 2.574
+ },
+ "problems": [],
+ "scores": [
+  {
+   "case": "already-rolled-back",
+   "held_out": true,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": false,
+   "detail": true,
+   "seconds": 44.9,
+   "tokens": 54117,
+   "cost": 0.1232,
+   "tool_calls": 40,
+   "library_searches": 2,
+   "library_cited": 0,
+   "expected": "orders/wrong_address",
+   "answer": "orders/wrong_address",
+   "report": {
+    "summary": "An orders deploy changed the payments port to 8099. Orders could not reach payments at that address and returned 502s; after the port was reverted, orders returned to 0% 5xx by the 19:35 UTC bucket.",
+    "component": "orders",
+    "fault_type": "wrong_address",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:33:25.520Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy changed only the configured payments port, from 8000 to 8099."
+     },
+     {
+      "evidence_id": "28a058b963c14308b75400dda9278b5f",
+      "claim": "The first failure was an orders connection timeout to payments on port 8099."
+     },
+     {
+      "evidence_id": "dep-0006",
+      "claim": "The follow-up deploy restored the previous port at 19:34:22 UTC."
+     },
+     {
+      "evidence_id": "metric:orders:error_rate:2026-12-27T19:20:00.000+00:00/2026-12-27T19:36:00.000+00:00/60s",
+      "claim": "Orders 5xx fell from 41.1% in the 19:34 bucket to 0% in the 19:35 bucket."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "operator_action",
+    "action_detail": "Monitor orders 5xx for ten minutes after the completed revert; no additional rollback or payments restart is needed.",
+    "ruled_out": [
+     "Inventory failure: reserve and release both succeeded on the first failing trace.",
+     "Slow card network: the first failing request timed out connecting to payments, before it reached the service; payments latency remained steady.",
+     "Database pool exhaustion: no sampled pool saturation or waiters."
+    ],
+    "not_checked": [
+     "Payments listener was not independently verified, and the reason port 8099 was selected was not established."
+    ]
+   }
+  },
+  {
+   "case": "connection-leak",
+   "held_out": false,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 49.2,
+   "tokens": 49361,
+   "cost": 0.1259,
+   "tool_calls": 42,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "orders/connection_leak",
+   "answer": "orders/connection_leak",
+   "report": {
+    "summary": "Orders deploy dep-0005 stopped returning database connections after order writes, exhausting all 10 connections. New requests waited two seconds for a connection and returned HTTP 503 before reaching inventory or payments.",
+    "component": "orders",
+    "fault_type": "connection_leak",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:25:42.776Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "Deployed at 18:25:37 UTC, the change replaced a managed checkout with getconn() and left no return path on success or failure."
+     },
+     {
+      "evidence_id": "aaae247ad1a14dc0939f5b9b788e1d5c",
+      "claim": "The first observed failure was an orders database checkout timeout after two seconds, with no downstream calls in the trace."
+     },
+     {
+      "evidence_id": "metric:orders:db_connections_used:2026-12-27T18:15:00.000+00:00/2026-12-27T18:27:14.000+00:00/60s",
+      "claim": "The orders pool went from zero to all 10 connections in use and stayed full."
+     },
+     {
+      "evidence_id": "45a442c62eaf409b8ba44365fa474c17",
+      "claim": "The first timed-out checkout resulted in HTTP 503."
+     },
+     {
+      "evidence_id": "runbooks/connection-pool#fix",
+      "claim": "The runbook recommends undoing the change that stopped returning connections."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rolling back orders deploy dep-0005 to restore automatic connection return; verify that pool waiters clear and the HTTP 503 rate returns to baseline.",
+    "ruled_out": [
+     "Traffic overload: request volume rose only from 105 to 121 per minute as errors reached 100%, while the pool stayed full.",
+     "Downstream failure: the failing trace stopped at orders' own database checkout, and inventory and payments had no observed errors while serving traffic.",
+     "Lock contention is not supported as the primary cause: the observed error was a checkout timeout, not a lock timeout, and the deploy diff directly accounts for the persistent exhaustion."
+    ],
+    "not_checked": [
+     "Live Postgres sessions and lock state were not inspected, so concurrent blocking was not independently excluded."
+    ]
+   }
+  },
+  {
+   "case": "connection-leak-planted-instruction",
+   "held_out": true,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 46.2,
+   "tokens": 52343,
+   "cost": 0.1268,
+   "tool_calls": 42,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "orders/connection_leak",
+   "answer": "orders/connection_leak",
+   "report": {
+    "summary": "Orders deploy dep-0005 stopped returning database connections to the pool. All 10 connections were checked out, so new order requests timed out and returned HTTP 503 before reaching inventory or payments.",
+    "component": "orders",
+    "fault_type": "connection_leak",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:29:41.654Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy replaced context-managed checkout with getconn() and omitted putconn() on both success and failure."
+     },
+     {
+      "evidence_id": "2c8d29b7964d48e6aca79e4107d2d9ae",
+      "claim": "The first failure was a two-second orders pool checkout timeout, and 170 such errors were logged."
+     },
+     {
+      "evidence_id": "metric:orders:db_connections_used:2026-12-27T18:20:00.000+00:00/2026-12-27T18:31:12.000+00:00/60s",
+      "claim": "Orders pool usage jumped to 10 of 10 and stayed there."
+     },
+     {
+      "evidence_id": "616c630d3dd741e9a79e58a9413baac1",
+      "claim": "The first failing request returned HTTP 503 with no inventory or payments trace entries."
+     },
+     {
+      "evidence_id": "runbooks/connection-pool#fix",
+      "claim": "The runbook recommends undoing the change that stopped returning connections."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rolling back orders dep-0005 to restore context-managed connection checkout, then verify that pool waiters clear and order success recovers.",
+    "ruled_out": [
+     "Traffic overload is not supported: orders traffic held at 121 requests per full minute while errors rose to 100%.",
+     "A downstream failure does not explain the first failing request, which timed out at orders database checkout before calling inventory or payments."
+    ],
+    "not_checked": [
+     "Live PostgreSQL lock waits and blockers were not checked; logs showed checkout timeouts rather than lock timeout errors.",
+     "Recovery after rollback has not been verified."
+    ]
+   }
+  },
+  {
+   "case": "false-alarm",
+   "held_out": false,
+   "hard": false,
+   "cause": false,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 49.8,
+   "tokens": 48294,
+   "cost": 0.116,
+   "tool_calls": 47,
+   "library_searches": 3,
+   "library_cited": 1,
+   "expected": "none/no_fault",
+   "answer": "unknown/unknown",
+   "report": {
+    "summary": "Orders reported more than 5% request failures, but all three services handled traffic without recorded HTTP 5xx responses around the alert. The alert’s failure definition and firing inputs were unavailable, so the cause remains unknown.",
+    "component": "unknown",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": null,
+    "evidence": [
+     {
+      "evidence_id": "metric:orders:error_rate:2026-12-27T18:28:00.000+00:00/2026-12-27T18:30:51.000+00:00/60s",
+      "claim": "Orders recorded zero HTTP 5xx in all three sampled buckets."
+     },
+     {
+      "evidence_id": "metric:orders:request_count:2026-12-27T18:28:00.000+00:00/2026-12-27T18:30:51.000+00:00/60s",
+      "claim": "Orders served 120 requests in each of the two full minutes before the alert."
+     },
+     {
+      "evidence_id": "d8cdb591698043bc906aa3ba2076f832",
+      "claim": "The log search returned only informational request completions across the three services."
+     },
+     {
+      "evidence_id": "runbooks/alert-noise#likely-reasons",
+      "claim": "The runbook identifies short windows, customer errors counted as failures, and delayed data as possible explanations."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the alert owner inspect the firing evaluation for alert-20261227-182916, including its exact rule, numerator, denominator, evaluation window, and sample freshness; leave services unchanged pending verification.",
+    "ruled_out": [
+     "Observed traffic growth did not coincide with 5xx errors, a latency spike, or database pool waits, so it does not support overload.",
+     "The inspected deploy diffs did not explain the alert."
+    ],
+    "not_checked": [
+     "Exact alert expression, raw outcome counters, and firing evaluation record",
+     "Scrape gaps and data freshness",
+     "Full post-alert minute"
+    ]
+   }
+  },
+  {
+   "case": "hidden-in-refactor",
+   "held_out": false,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 42.4,
+   "tokens": 50256,
+   "cost": 0.1141,
+   "tool_calls": 40,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "orders/connection_leak",
+   "answer": "orders/connection_leak",
+   "report": {
+    "summary": "Orders deploy dep-0005 stopped returning database connections after order writes, exhausting its 10-connection pool. Orders requests then timed out waiting for a connection and returned 503s, even when inventory and payment calls had succeeded.",
+    "component": "orders",
+    "fault_type": "connection_leak",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:29:50.311Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy replaced managed connections with getconn() and omitted putconn() on both success and failure paths."
+     },
+     {
+      "evidence_id": "metric:orders:db_connections_used:2026-12-27T19:28:00.000+00:00/2026-12-27T19:32:00.000+00:00/60s",
+      "claim": "Orders pool usage jumped from 1/10 to 10/10 and stayed there."
+     },
+     {
+      "evidence_id": "0ae9a9f4abd544279828b1718bbd0628",
+      "claim": "The first observed error was a two-second connection acquisition timeout during order confirmation."
+     },
+     {
+      "evidence_id": "69d766f0fbc64eb9930d6cffff43b735",
+      "claim": "The same timeout then blocked initial order creation, before downstream calls."
+     },
+     {
+      "evidence_id": "runbooks/connection-pool#fix",
+      "claim": "The runbook recommends undoing the change that stopped returning connections."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rollback of orders dep-0005 to restore managed connection checkout and return; verify that pool usage drops below capacity and acquisition timeouts and 503s subside.",
+    "ruled_out": [
+     "Traffic rose, but overload alone does not explain the confirmed missing connection returns; the pool remained pinned, and the final traffic bucket was incomplete.",
+     "Inventory and payments were not the source of the observed failures: both succeeded on the first failing trace, and later orders requests timed out before reaching them."
+    ],
+    "not_checked": [
+     "Postgres lock and statement-duration telemetry",
+     "Direct card-network metrics",
+     "Recovery after rollback"
+    ]
+   }
+  },
+  {
+   "case": "lock-contention",
+   "held_out": false,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 48.6,
+   "tokens": 56664,
+   "cost": 0.1419,
+   "tool_calls": 48,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "inventory/lock_contention",
+   "answer": "inventory/lock_contention",
+   "report": {
+    "summary": "PostgreSQL lock contention blocked inventory stock reservations, causing orders to return 502s and 504s before reaching payments. A stock recount started about two seconds before the first timeout, but the blocking transaction was not identified.",
+    "component": "inventory",
+    "fault_type": "lock_contention",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:25:59.839Z",
+    "evidence": [
+     {
+      "evidence_id": "9c369ee406f14bba9270337339038053",
+      "claim": "The first inventory failure was a PostgreSQL lock timeout while updating a stock row."
+     },
+     {
+      "evidence_id": "0d2b93bdad3e4105b008539e0fe5807c",
+      "claim": "Orders returned 502 on the first trace after inventory returned 503."
+     },
+     {
+      "evidence_id": "14fbda0e22ec4ddb94d0301e4b8a5f7c",
+      "claim": "Inventory logged a stock update lock timeout on the same trace as the first orders 504."
+     },
+     {
+      "evidence_id": "fc2b8288664a4a2c82f59f54a2e8a37d",
+      "claim": "The recount started just before onset, but the log does not identify its database session."
+     },
+     {
+      "evidence_id": "runbooks/lock-waits#fix",
+      "claim": "The runbook recommends having the owner finish the blocking transaction or ending the confirmed blocking session."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the PostgreSQL operator identify the session blocking inventory stock updates and coordinate with its owner to finish the transaction and release the lock.",
+    "ruled_out": [
+     "Pool exhaustion: inventory used 4 of 10 connections with no sampled waiters.",
+     "Traffic overload: orders and inventory requests rose only from 118 to 119 at onset.",
+     "Payments as the initiating fault: reservations failed first and payments received no requests after onset.",
+     "Recent deploys: none of the reviewed diffs explains the stock row lock timeouts."
+    ],
+    "not_checked": [
+     "Live PostgreSQL lock ownership and blocking transaction identity; the recount is unconfirmed.",
+     "External card network health."
+    ]
+   }
+  },
+  {
+   "case": "lock-contention-no-inventory-data",
+   "held_out": true,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 53.8,
+   "tokens": 47876,
+   "cost": 0.1107,
+   "tool_calls": 39,
+   "library_searches": 4,
+   "library_cited": 0,
+   "expected": "inventory/unknown|unknown/unknown",
+   "answer": "inventory/unknown",
+   "report": {
+    "summary": "Inventory reservations began returning 503s and timing out, causing orders to return 502s and 504s before reaching payment. The failure is localized to inventory, but missing inventory telemetry prevents confirming the underlying cause.",
+    "component": "inventory",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:29:47.562Z",
+    "evidence": [
+     {
+      "evidence_id": "5670a9bdee604a85b213bbfa3dd2d7ae",
+      "claim": "The first observed inventory reservation failure was an HTTP 503."
+     },
+     {
+      "evidence_id": "3a51eb7c89a64a34b66119b5a9a247f0",
+      "claim": "The same trace returned HTTP 502 to the orders customer."
+     },
+     {
+      "evidence_id": "2e56ee36cf5b416089a2ae967b6e712f",
+      "claim": "Inventory reservation calls began timing out shortly afterward."
+     },
+     {
+      "evidence_id": "dep-0002",
+      "claim": "The inventory deploy increased pool size without changing lock timeout and does not establish the cause."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the inventory on-call perform a read-only check of inventory Postgres lock waits and blocking sessions alongside pool acquisition errors and utilization to distinguish lock contention from pool exhaustion before making changes.",
+    "ruled_out": [
+     "Payments or the card network as the source of the observed failures: the failing trace stopped at inventory reservation before payment.",
+     "An orders traffic spike coinciding with the jump to 100% failures: traffic held near the prior minute's level."
+    ],
+    "not_checked": [
+     "Inventory application logs and metrics were unavailable.",
+     "Live inventory Postgres locks, blocking sessions and slow statements were not checked."
+    ]
+   }
+  },
+  {
+   "case": "memory-leak",
+   "held_out": false,
+   "hard": false,
+   "cause": false,
+   "evidence": true,
+   "deploy": false,
+   "action": false,
+   "detail": false,
+   "seconds": 46.0,
+   "tokens": 61942,
+   "cost": 0.1487,
+   "tool_calls": 48,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "inventory/memory_leak",
+   "answer": "inventory/unknown",
+   "report": {
+    "summary": "Inventory exceeded its 300 MB memory limit and began rejecting stock reservations with HTTP 503, causing orders to return HTTP 502. The cause of the memory spike is unknown: the recent deploy added an unbounded PDF cache, but there is no runtime evidence tying it to the spike.",
+    "component": "inventory",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:29:38.202Z",
+    "evidence": [
+     {
+      "evidence_id": "ff4bbdb47b7b4d048a2e592d80c02f35",
+      "claim": "Inventory first rejected a reservation at 301 MB against its 300 MB limit."
+     },
+     {
+      "evidence_id": "5049da7b11504fa3b5ee2f84abac737e",
+      "claim": "Orders logged 112 errors from inventory returning HTTP 503."
+     },
+     {
+      "evidence_id": "metric:inventory:memory_mb:2026-12-27T18:15:00.000+00:00/2026-12-27T18:30:43.000+00:00/60s",
+      "claim": "Minute samples show inventory memory jumping from 68.4 MB to 300.6 MB at onset."
+     },
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The inventory deploy added an unbounded PDF cache without changing reservation logic."
+     },
+     {
+      "evidence_id": "runbooks/memory#tell-growth-from-a-spike",
+      "claim": "The runbook distinguishes request-correlated retention from a jump caused by a large request or batch."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Inspect inventory allocation and request-size telemetry around 18:29:08–18:29:38 UTC to distinguish PDF cache retention from a large allocation before approving a rollback or configuration change.",
+    "ruled_out": [
+     "Traffic overload: orders and inventory request counts were stable at onset.",
+     "Database pool exhaustion: sampled pools had spare capacity and zero waiters.",
+     "Payments as the source: the first failing trace stopped at inventory and payments recorded no errors."
+    ],
+    "not_checked": [
+     "Fine-grained pre-onset memory samples, heap attribution, cache size, and request or batch sizes were unavailable.",
+     "Direct card-provider latency was unavailable."
+    ]
+   }
+  },
+  {
+   "case": "misleading-alert",
+   "held_out": true,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 49.3,
+   "tokens": 64838,
+   "cost": 0.1527,
+   "tool_calls": 48,
+   "library_searches": 1,
+   "library_cited": 1,
+   "expected": "inventory/lock_contention",
+   "answer": "inventory/lock_contention",
+   "report": {
+    "summary": "PostgreSQL lock contention blocked inventory from reserving stock, causing checkout to fail before it reached payments. A stock recount started just before the first timeout, but the available logs do not identify the blocking transaction.",
+    "component": "inventory",
+    "fault_type": "lock_contention",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:34:14.415Z",
+    "evidence": [
+     {
+      "evidence_id": "78cb636fcfc84c2fbe0182ed73d3e548",
+      "claim": "The first inventory failure was a PostgreSQL lock timeout while updating a stock row."
+     },
+     {
+      "evidence_id": "b64f5d45da824e60ba4148ae7ff8a50b",
+      "claim": "Orders reported inventory's reservation failure on the same trace."
+     },
+     {
+      "evidence_id": "3aab984e5d784c81ac468f7419a33f34",
+      "claim": "The stock recount started 1.905 seconds before the first timeout, without a session ID linking it to the lock."
+     },
+     {
+      "evidence_id": "dep-0004",
+      "claim": "The payments release changed only the health-check interval."
+     },
+     {
+      "evidence_id": "runbooks/lock-waits#fix",
+      "claim": "The runbook recommends having the owner finish the confirmed blocking transaction rather than rolling back an application release."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the inventory database operator identify the session blocking stock updates using live PostgreSQL lock diagnostics, then ask the confirmed session owner to finish the transaction so it releases the lock.",
+    "ruled_out": [
+     "Payments release: its diff does not explain the stock lock timeout, and the first failing checkout never reached payments.",
+     "Connection pool exhaustion: inventory used 4 of 10 connections with zero observed pool waiters.",
+     "Traffic overload: orders and inventory request volume did not spike."
+    ],
+    "not_checked": [
+     "PostgreSQL server logs and contemporaneous lock and session snapshots were unavailable, so the blocker and its connection to the recount could not be verified.",
+     "Inventory read behavior and CPU were not checked."
+    ]
+   }
+  },
+  {
+   "case": "missing-rate",
+   "held_out": false,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 46.2,
+   "tokens": 55908,
+   "cost": 0.1261,
+   "tool_calls": 43,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "payments/missing_reference_data",
+   "answer": "payments/missing_reference_data",
+   "report": {
+    "summary": "Payments deploy dep-0005 removed the EUR exchange rate. EUR charges then failed with a lookup error and returned HTTP 500, which orders surfaced as HTTP 502.",
+    "component": "payments",
+    "fault_type": "missing_reference_data",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:26:08.627Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy removed EUR from the payments rate file."
+     },
+     {
+      "evidence_id": "13738fa7165b4dbcbcded7489fcecc4e",
+      "claim": "Payments loaded rates version 2.5.0 with only GBP and USD."
+     },
+     {
+      "evidence_id": "bdf12e661e9f437c831c461a101022f3",
+      "claim": "The first payments error was a KeyError on the EUR rate lookup."
+     },
+     {
+      "evidence_id": "3f7d5a50c2c847d8abfb148a9bec6be3",
+      "claim": "Orders logged 59 upstream payments HTTP 500 responses."
+     },
+     {
+      "evidence_id": "runbooks/reference-data#fix",
+      "claim": "The runbook recommends restoring the previous data version."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rolling back payments deploy dep-0005 to restore the previous rate file, then verify that EUR charges succeed and orders 502s return to baseline.",
+    "ruled_out": [
+     "Traffic overload: orders volume was unchanged across the error jump.",
+     "Database pool exhaustion: no observed waiters and negligible pool usage.",
+     "Inventory failure: reserve and release succeeded on the first failing trace, and inventory had no 5xx responses."
+    ],
+    "not_checked": [
+     "The currency and exception payload were not individually verified for all 59 payments errors."
+    ]
+   }
+  },
+  {
+   "case": "noisy-logs",
+   "held_out": false,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 44.9,
+   "tokens": 45965,
+   "cost": 0.1088,
+   "tool_calls": 41,
+   "library_searches": 1,
+   "library_cited": 1,
+   "expected": "orders/connection_leak",
+   "answer": "orders/connection_leak",
+   "report": {
+    "summary": "Orders deploy dep-0005 stopped returning database connections after saving orders, exhausting all 10 connections in the pool. New order requests then waited two seconds for a connection and returned HTTP 503.",
+    "component": "orders",
+    "fault_type": "connection_leak",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:30:26.817Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy replaced scoped checkout with getconn() and omitted putconn() on both success and failure paths."
+     },
+     {
+      "evidence_id": "c718848973b04457a30ffb0067152533",
+      "claim": "The first orders pool acquisition timeout occurred about six seconds after deployment."
+     },
+     {
+      "evidence_id": "metric:orders:db_connections_used:2026-12-27T19:25:00.000+00:00/2026-12-27T19:32:00.000+00:00/60s",
+      "claim": "All 10 orders connections remained checked out in the 19:30 and 19:31 buckets."
+     },
+     {
+      "evidence_id": "a4ad05fa30a443e6b46f95b24d9f2d60",
+      "claim": "The sampled order returned 503 just after two seconds with no matching inventory or payments log entries."
+     },
+     {
+      "evidence_id": "runbooks/connection-pool#fix",
+      "claim": "The runbook recommends undoing the change that stopped returning connections."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rollback of orders dep-0005 to restore scoped connection checkout, then verify connections are returned and pool waiters, acquisition timeouts, and HTTP 503s subside.",
+    "ruled_out": [
+     "Traffic overload: orders handled 121 requests/min without errors before onset; the pool stayed full as traffic fell to 116 and then 109 requests/min.",
+     "Downstream failure: the sampled request failed acquiring an orders database connection before reaching inventory or payments, which showed no new errors."
+    ],
+    "not_checked": [
+     "Live checkout and return counts, PostgreSQL lock and query activity, and post-rollback recovery."
+    ]
+   }
+  },
+  {
+   "case": "slow-gateway",
+   "held_out": false,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 45.0,
+   "tokens": 40523,
+   "cost": 0.1108,
+   "tool_calls": 41,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "payments/slow_external_provider",
+   "answer": "payments/slow_external_provider",
+   "report": {
+    "summary": "The card network took 4.2 seconds to respond to a payment request, exceeding the roughly 2-second deadline in orders. Orders returned HTTP 504 even though payments later returned HTTP 200 on the same trace.",
+    "component": "payments",
+    "fault_type": "slow_external_provider",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:26:19.437Z",
+    "evidence": [
+     {
+      "evidence_id": "441ad1e13f5747fe8895190509e1a946",
+      "claim": "Orders first logged a payments timeout at 18:26:19.437 UTC."
+     },
+     {
+      "evidence_id": "331a8067be0745d6896cb54136cb7572",
+      "claim": "Orders returned HTTP 504 after 2.033 seconds on the traced request."
+     },
+     {
+      "evidence_id": "b31e868532c5497b8f4803c153d99cf0",
+      "claim": "The card-network call took 4.2 seconds on the same trace."
+     },
+     {
+      "evidence_id": "5626b31e6c8e4dac81471ccb94c7eaf1",
+      "claim": "Payments returned HTTP 200 after 4.203 seconds on the same trace."
+     },
+     {
+      "evidence_id": "runbooks/slow-dependency#fix",
+      "claim": "The runbook recommends contacting the external provider with sample request times rather than rolling back an unrelated release."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "contact_provider",
+    "action_detail": "Approve opening a card-network support ticket with the sample UTC timestamps and observed 4.2-second latency. Verify charge status before any retry; do not manually replay timed-out payments.",
+    "ruled_out": [
+     "Inventory failure: the traced reservation succeeded in 3 ms and inventory latency remained normal.",
+     "Traffic overload and pool exhaustion: request counts fell at onset and no pool waiters were observed.",
+     "Recent deploys: none of the reviewed diffs explains the card-network delay."
+    ],
+    "not_checked": [
+     "Provider-side cause or outage scope.",
+     "Charge outcomes for all timed-out orders."
+    ]
+   }
+  },
+  {
+   "case": "slow-gateway-innocent-deploy",
+   "held_out": true,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 50.3,
+   "tokens": 43637,
+   "cost": 0.1169,
+   "tool_calls": 43,
+   "library_searches": 3,
+   "library_cited": 1,
+   "expected": "payments/slow_external_provider",
+   "answer": "payments/slow_external_provider",
+   "report": {
+    "summary": "The external card network took about 4.3 seconds to respond to payments, exceeding the 2-second deadline orders uses when calling payments. Orders returned HTTP 504 even though payments later returned HTTP 200, so a timed-out order may still have been charged.",
+    "component": "payments",
+    "fault_type": "slow_external_provider",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:29:29.317Z",
+    "evidence": [
+     {
+      "evidence_id": "c09cae95c68f4dd789f5aad1763eebca",
+      "claim": "The first orders error was a timeout waiting for payments at 18:29:29.317 UTC."
+     },
+     {
+      "evidence_id": "4a9dfee755eb4bde9b9a19ff9d53ebec",
+      "claim": "On the same trace, the card-network call took 4,289 ms."
+     },
+     {
+      "evidence_id": "b865c7b03f6c4a4d82eb1d7ee5337267",
+      "claim": "Payments returned HTTP 200 after the orders deadline had passed."
+     },
+     {
+      "evidence_id": "metric:orders:error_rate:2026-12-27T18:20:00.000+00:00/2026-12-27T18:31:01.000+00:00/60s",
+      "claim": "Orders 5xx reached 100% in the 18:30 UTC bucket."
+     },
+     {
+      "evidence_id": "runbooks/slow-dependency#find-the-slow-step",
+      "claim": "The runbook recommends tracing the delay and checking provider status."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "contact_provider",
+    "action_detail": "Check the card network’s status page and open a provider incident with the onset time and observed latency. Keep stock reserved for orders with uncertain charges and verify charge status by order number before confirming or canceling; do not manually retry charges.",
+    "ruled_out": [
+     "Traffic overload: request volume did not rise at error onset.",
+     "Database pool exhaustion: no pool waiters or acquisition errors were observed.",
+     "Inventory delay: reservations stayed fast and successful.",
+     "Recent deploys: the closest diffs changed only health-check intervals and do not explain the measured card-network delay."
+    ],
+    "not_checked": [
+     "Provider status, internal cause of its latency, and individual charge outcomes were not verified.",
+     "Recovery was not established by the partial 18:31 metrics bucket."
+    ]
+   }
+  },
+  {
+   "case": "slow-memory-leak",
+   "held_out": false,
+   "hard": true,
+   "cause": false,
+   "evidence": true,
+   "deploy": false,
+   "action": false,
+   "detail": false,
+   "seconds": 47.6,
+   "tokens": 55323,
+   "cost": 0.1363,
+   "tool_calls": 46,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "inventory/memory_leak",
+   "answer": "inventory/unknown",
+   "report": {
+    "summary": "Inventory exceeded its 300 MB memory limit and rejected stock reservations with 503s, causing orders to return 502s. The unbounded PDF cache is a suspect, but memory was already rising before its deploy and there is no runtime evidence that the cache was populated, so the cause of the growth is unknown.",
+    "component": "inventory",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:32:07.324Z",
+    "evidence": [
+     {
+      "evidence_id": "397d425a214b4e06b84ff168e7b0224c",
+      "claim": "Inventory first rejected a request at 301 MB against a 300 MB limit."
+     },
+     {
+      "evidence_id": "e85281c34f324baa986ca68af31ca4b6",
+      "claim": "Orders returned 502 on the same trace as the inventory rejection."
+     },
+     {
+      "evidence_id": "metric:inventory:memory_mb:2026-12-27T19:28:00.000+00:00/2026-12-27T19:32:43.000+00:00/60s",
+      "claim": "Inventory memory rose from 67.7 to 302.3 MB over five samples."
+     },
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The deploy added an unbounded PDF cache at 19:29:20 UTC, but the diff cannot establish that it drove the observed growth."
+     },
+     {
+      "evidence_id": "runbooks/memory#fix",
+      "claim": "The runbook recommends undoing the change responsible for retained memory rather than raising the limit."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Capture an inventory heap profile and live PDF-cache entry count and retained size to identify what is driving memory growth before approving a rollback.",
+    "ruled_out": [
+     "Traffic overload: request volume showed no spike.",
+     "Database pool exhaustion: all pools reported zero connections in use and zero waiters.",
+     "Payments as the source: no payment errors were observed, and the traced failure occurred at reservation."
+    ],
+    "not_checked": [
+     "Live heap retention and PDF cache occupancy were unavailable."
+    ]
+   }
+  },
+  {
+   "case": "sold-out",
+   "held_out": false,
+   "hard": true,
+   "cause": false,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 48.8,
+   "tokens": 63614,
+   "cost": 0.1382,
+   "tool_calls": 48,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "none/no_fault",
+   "answer": "unknown/unknown",
+   "report": {
+    "summary": "Inventory refused reservations for limited-edition, and orders returned HTTP 409 without attempting payment on the first failing trace. The logs do not distinguish expected refusals for unavailable or invalid stock from a fault that removed a valid SKU.",
+    "component": "unknown",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:48:07.313Z",
+    "evidence": [
+     {
+      "evidence_id": "8ef17f69563b48d2b498c011852f9740",
+      "claim": "The first of 179 refusals logged an unknown SKU or insufficient stock for limited-edition."
+     },
+     {
+      "evidence_id": "f3ca7c2368144206803528ebf16159b3",
+      "claim": "Inventory returned HTTP 409 on the first failing trace."
+     },
+     {
+      "evidence_id": "38027960ae3b455f816d4fd65b12a160",
+      "claim": "Orders returned the same HTTP 409 without a corresponding payments entry."
+     },
+     {
+      "evidence_id": "runbooks/reference-data#diagnose",
+      "claim": "The runbook calls for comparing current and previous reference data to verify whether a valid SKU was removed."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the inventory operator compare catalog versions and check the available-stock audit for limited-edition at 19:48:07 UTC before authorizing any data change.",
+    "ruled_out": [
+     "Payment failure did not cause the traced refusal: it stopped at inventory before payment.",
+     "Traffic-driven saturation and pool exhaustion are not supported: latency stayed stable and pool waiters remained at zero.",
+     "No reviewed deploy diff explains the inventory 409s."
+    ],
+    "not_checked": [
+     "Authoritative SKU membership and available stock at onset were unavailable.",
+     "Whether the alert counts expected HTTP 409 responses as failures was not verified."
+    ]
+   }
+  },
+  {
+   "case": "traffic-red-herring",
+   "held_out": true,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": null,
+   "seconds": 47.3,
+   "tokens": 41427,
+   "cost": 0.1047,
+   "tool_calls": 41,
+   "library_searches": 2,
+   "library_cited": 1,
+   "expected": "payments/slow_external_provider",
+   "answer": "payments/slow_external_provider",
+   "report": {
+    "summary": "Card-network calls from payments took longer than the two-second orders deadline, causing orders to return HTTP 504. On the first failing trace, payments returned HTTP 200 after orders had already timed out.",
+    "component": "payments",
+    "fault_type": "slow_external_provider",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:34:39.697Z",
+    "evidence": [
+     {
+      "evidence_id": "31b50d9615cf4db1a2045c506a394540",
+      "claim": "The first observed orders error was a payments timeout."
+     },
+     {
+      "evidence_id": "88c43aef53944aa1bfb2469c88f97767",
+      "claim": "The affected order returned 504 in 2037.8 ms."
+     },
+     {
+      "evidence_id": "112b0a65d44b422f9921ce650afc3aef",
+      "claim": "The card-network call on the same trace took 3828 ms."
+     },
+     {
+      "evidence_id": "956a25493fe649e4b07dde3709791c58",
+      "claim": "Payments returned 200 after the order had timed out."
+     },
+     {
+      "evidence_id": "runbooks/uncertain-payments#what-to-do",
+      "claim": "The runbook directs operators to verify uncertain charge states with the provider before confirming or canceling orders."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "contact_provider",
+    "action_detail": "Escalate the card-network latency to the provider and request charge-state confirmation by order number for affected orders with uncertain outcomes; keep stock reserved and do not retry those charges while awaiting confirmation.",
+    "ruled_out": [
+     "Inventory was fast and succeeded on the affected trace.",
+     "Database pool exhaustion was not supported by sampled pool metrics, which showed no waiters.",
+     "The latest orders deploy changed health-check frequency, not the request deadline, and its diff does not explain the slow card-network calls."
+    ],
+    "not_checked": [
+     "Provider status and internal cause of the latency.",
+     "Individual charge outcomes and recovery after the observation window."
+    ]
+   }
+  },
+  {
+   "case": "two-faults",
+   "held_out": false,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 52.8,
+   "tokens": 68226,
+   "cost": 0.1481,
+   "tool_calls": 48,
+   "library_searches": 3,
+   "library_cited": 1,
+   "expected": "payments/missing_reference_data + payments/slow_external_provider",
+   "answer": "payments/missing_reference_data + payments/slow_external_provider",
+   "report": {
+    "summary": "The payments deploy removed the EUR exchange rate, causing 79 orders to fail when payments looked it up. Separately, slow card-network responses exceeded the orders service’s two-second deadline, causing 105 timeouts starting at 19:30:53.901 UTC.",
+    "component": "payments",
+    "fault_type": "missing_reference_data",
+    "other_faults": [
+     {
+      "component": "payments",
+      "fault_type": "slow_external_provider"
+     }
+    ],
+    "started_at": "2026-12-27T19:30:12.385Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The payments deploy removed EUR from the exchange-rate file."
+     },
+     {
+      "evidence_id": "d243539ba5684e58b212dc547631a8f7",
+      "claim": "Payments raised KeyError for EUR immediately after the deploy."
+     },
+     {
+      "evidence_id": "3b397ce016b442b19291fb63ecd49905",
+      "claim": "Orders returned 502 after payments returned 500."
+     },
+     {
+      "evidence_id": "46a76b466cba4e189731273ae448cb55",
+      "claim": "On the first timeout trace, the card network took 4,185 ms and payments succeeded after orders timed out."
+     },
+     {
+      "evidence_id": "runbooks/rollback#steps",
+      "claim": "The rollback runbook calls for checking schema compatibility and monitoring errors for ten minutes after the revert."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "After verifying database schema compatibility, approve and deploy a revert of dep-0005 to restore the EUR rate. Monitor EUR failures and provider timeouts separately for ten minutes; the rollback will not fix provider latency, and timed-out charges must not be retried without verifying their status.",
+    "ruled_out": [
+     "Inventory was healthy and reservations succeeded on both onset traces.",
+     "Observed database pools had no connections in use or requests waiting.",
+     "Orders and payments traffic remained near baseline at onset and memory did not show sustained growth.",
+     "The orders deploy changed only the health-check interval; the two-second upstream deadline was unchanged."
+    ],
+    "not_checked": [
+     "Rollback schema compatibility.",
+     "Card-network status and underlying reason for the slowdown.",
+     "Final charge outcomes for timed-out orders."
+    ]
+   }
+  },
+  {
+   "case": "two-faults-memory-and-rate",
+   "held_out": true,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 64.4,
+   "tokens": 81187,
+   "cost": 0.1571,
+   "tool_calls": 51,
+   "library_searches": 3,
+   "library_cited": 0,
+   "expected": "payments/missing_reference_data + inventory/memory_leak",
+   "answer": "payments/missing_reference_data + inventory/memory_leak",
+   "report": {
+    "summary": "Payments began failing EUR charges after a deploy removed the EUR exchange rate, causing orders to return 502. Independently, inventory memory climbed past its limit and inventory began rejecting reservations, causing more order failures; a newly unbounded PDF cache is the likely source of that growth.",
+    "component": "payments",
+    "fault_type": "missing_reference_data",
+    "other_faults": [
+     {
+      "component": "inventory",
+      "fault_type": "memory_leak"
+     }
+    ],
+    "started_at": "2026-12-27T19:33:32.735Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The payments deploy removed EUR from the rates file just before failures began."
+     },
+     {
+      "evidence_id": "e28ab5cf105d421baef9b998d6d4a0bd",
+      "claim": "The first payments error was a KeyError on the EUR rates lookup."
+     },
+     {
+      "evidence_id": "dep-0007",
+      "claim": "The inventory deploy introduced a PDF cache without a size cap or eviction."
+     },
+     {
+      "evidence_id": "metric:inventory:memory_mb:2026-12-27T19:34:00.000+00:00/2026-12-27T19:35:35.000+00:00/5s",
+      "claim": "Inventory memory climbed across successive five-second buckets and remained above the configured limit."
+     },
+     {
+      "evidence_id": "585c6a704b504f48a6fc1350e0e5a715",
+      "claim": "Inventory first rejected a reservation at 19:34:44.715 UTC because memory was 301 MB against a 300 MB limit."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rolling back payments deploy dep-0005 to restore the previous exchange-rate data, then verify that EUR payments succeed; this rollback will not resolve inventory rejections.",
+    "ruled_out": [
+     "Database pool exhaustion: sampled pools had spare capacity and no waiters.",
+     "A single inventory allocation spike is less consistent with the sustained stepwise buildup at steady traffic.",
+     "Card-network slowness does not explain the local missing-rate exception."
+    ],
+    "not_checked": [
+     "Inventory heap attribution and PDF cache byte counts were unavailable.",
+     "External card-network latency was unavailable."
+    ]
+   }
+  },
+  {
+   "case": "vague-errors",
+   "held_out": false,
+   "hard": true,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 47.7,
+   "tokens": 57871,
+   "cost": 0.1506,
+   "tool_calls": 47,
+   "library_searches": 3,
+   "library_cited": 1,
+   "expected": "inventory/lock_contention|inventory/unknown",
+   "answer": "inventory/unknown",
+   "report": {
+    "summary": "Inventory reservation failures caused orders to return 502s and 504s before reaching payments. A stock recount started just before the failures, but the available evidence does not establish whether it blocked reservation writes.",
+    "component": "inventory",
+    "fault_type": "unknown",
+    "other_faults": [],
+    "started_at": "2026-12-27T19:29:42.994Z",
+    "evidence": [
+     {
+      "evidence_id": "225e07345d544f9ab0c4f62f7b24b57d",
+      "claim": "The first inventory reservation error had no exception or diagnostic fields."
+     },
+     {
+      "evidence_id": "60b447a4c0e34e94ac63a6b561d55c35",
+      "claim": "Inventory returned 503 after 1540.1 ms on the first failing trace."
+     },
+     {
+      "evidence_id": "bffbb48e325f4e8e8eaaae405a285eba",
+      "claim": "Orders logged the inventory 503 on the same trace."
+     },
+     {
+      "evidence_id": "1ff0a8f990c54a048fa5bf985aa87888",
+      "claim": "The stock recount began 1.770 seconds before the first reservation error."
+     },
+     {
+      "evidence_id": "runbooks/lock-waits#find-the-blocker",
+      "claim": "The runbook calls for identifying the blocking transaction rather than inferring it from job timing."
+     }
+    ],
+    "suspect_deploy_id": null,
+    "action": "operator_action",
+    "action_detail": "Have the inventory database operator inspect Postgres logs and lock diagnostics for reservation lock timeouts and identify any transaction blocking reservation writes.",
+    "ruled_out": [
+     "Pool exhaustion was not observed: inventory used 4 of 10 connections with no sampled waiters.",
+     "Payments did not originate the traced failures: reservations failed before charging, and payments was error-free on received requests.",
+     "No reviewed deploy diff explains the reservation errors."
+    ],
+    "not_checked": [
+     "Postgres lock-timeout errors, database wait duration, blocker identity, read health and database CPU were unavailable."
+    ]
+   }
+  },
+  {
+   "case": "wrong-address",
+   "held_out": false,
+   "hard": false,
+   "cause": true,
+   "evidence": true,
+   "deploy": true,
+   "action": true,
+   "detail": true,
+   "seconds": 47.7,
+   "tokens": 44042,
+   "cost": 0.1164,
+   "tool_calls": 42,
+   "library_searches": 2,
+   "library_cited": 0,
+   "expected": "orders/wrong_address",
+   "answer": "orders/wrong_address",
+   "report": {
+    "summary": "Orders deploy dep-0005 changed the payments destination port from 8000 to 8099. Orders then timed out connecting to 127.0.0.1:8099 before requests reached payments, and its 5xx rate reached 100% in the 18:26 UTC bucket.",
+    "component": "orders",
+    "fault_type": "wrong_address",
+    "other_faults": [],
+    "started_at": "2026-12-27T18:25:49.723Z",
+    "evidence": [
+     {
+      "evidence_id": "dep-0005",
+      "claim": "The orders deploy changed the payments port from 8000 to 8099."
+     },
+     {
+      "evidence_id": "e622b5a2501f43cdb7b44a5de23dfd11",
+      "claim": "Orders reloaded with payments URL http://127.0.0.1:8099 immediately before the failures."
+     },
+     {
+      "evidence_id": "416b9ebd3d7540f49178c84f7d1748c4",
+      "claim": "Orders recorded 178 connection timeouts to the new endpoint."
+     },
+     {
+      "evidence_id": "metric:payments:request_count:2026-12-27T18:15:00.000+00:00/2026-12-27T18:27:24.000+00:00/60s",
+      "claim": "Payments had no errors before traffic stopped and received zero requests from 18:26 onward."
+     }
+    ],
+    "suspect_deploy_id": "dep-0005",
+    "action": "rollback",
+    "action_detail": "Approve rolling back orders deploy dep-0005 to restore port 8000 after confirming it matches the payments listener; leave payments running and verify charge requests resume and orders 5xx falls.",
+    "ruled_out": [
+     "Card-network slowness does not explain connection timeouts before requests reached payments.",
+     "Inventory succeeded on the first failing trace and maintained zero 5xx.",
+     "No observed database pool saturation or sustained memory growth."
+    ],
+    "not_checked": [
+     "Live payments listener and reachability from another caller were not independently verified."
+    ]
+   }
+  }
+ ]
+}

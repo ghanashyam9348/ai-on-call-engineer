@@ -3,7 +3,7 @@
 Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
 a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
 
-**Status:** stage 4 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
+**Status:** stage 5 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
 cause with evidence. It cannot change anything yet.
 
 ## Run the demo app
@@ -80,6 +80,16 @@ Results from 28 December 2026, 60 runs per model:
 
 **Do not read this as "100% accurate".** These are 20 incidents that one person designed, on a small demo
 app. Without its tools the agent answers "unknown" every time, so it is not guessing.
+
+## One agent or a team?
+
+A supervisor with four specialists is also included: add `--agent multi` to `agent.investigate` or
+`evals.run`. It was slower, dearer and less accurate, so the single agent is the default.
+[docs/COMPARISON.md](docs/COMPARISON.md) has the numbers and the reasons.
+
+```
+uv run python -m evals.compare single-20-cases multi-20-cases
+```
 
 ## Score the library search
 
