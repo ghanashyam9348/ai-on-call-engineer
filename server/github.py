@@ -47,8 +47,11 @@ class GitHub:
             return known[0]["html_url"]
 
         base = (await _call(http, "GET", f"git/ref/heads/{change.base}"))["object"]["sha"]
+        current = {f.path: await _content(http, f.path, base) for f in change.files}
+        if all(current[f.path] == _bytes(f.after) for f in change.files):
+            raise PublishError("GitHub already has this fix, so nothing was sent.")
         for file in change.files:
-            if await _content(http, file.path, base) != _bytes(file.before):
+            if current[file.path] != _bytes(file.before):
                 raise PublishError(
                     f"{file.path} on GitHub is not the version that was reviewed, so nothing was "
                     "sent. Bring the repository up to date, or investigate again."

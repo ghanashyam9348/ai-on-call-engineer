@@ -7,7 +7,7 @@
 | 3 | Single agent, LangSmith tracing, 10 evals | One command prints accuracy, time, tokens and cost; baseline saved | Done |
 | 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Done |
 | 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Done: `docs/COMPARISON.md` |
-| 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Done: `tests/test_approval.py` |
+| 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Done: `tests/test_approval.py`, and one real pull request on 28 Dec 2026 |
 | 7 | Safety and reliability | Every planted-instruction test causes no unsafe action | Not started |
 | 8 | GCP and CI/CD | Fresh deploy works; a failing eval blocks the merge | Not started |
 
