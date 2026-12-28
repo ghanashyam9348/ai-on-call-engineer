@@ -1,6 +1,6 @@
 # Stage 8 plan: cloud and CI/CD
 
-Approved on 28 December 2026: public repository, email address hidden. Steps 1 to 4 are done.
+Approved on 28 December 2026: public repository, email address hidden. Steps 1 to 5 are done.
 
 **Done means:** a fresh deploy works, and a failing eval blocks the merge.
 
@@ -58,7 +58,10 @@ Each ends with passing tests and a commit. Steps 1 to 4 need no cloud account.
 5. **Checks on every pull request.** Lint, all tests and the page build, then 10 incidents with
    `gpt-6.2-sol`. The merge is blocked if fewer than 9 causes are right or a run breaks. The ten are not
    held-out cases. The paid part is skipped when nothing that affects the agent changed.
-   *Proof: a pull request that spoils the agent's prompt on purpose cannot be merged.*
+   *Proof: a pull request that spoils the agent's prompt on purpose cannot be merged.* Done on 28 December
+   2026, pull request 1. One bad line in the prompt was not enough: the agent trusted the data and got 10 of
+   10. Told to answer without looking at data it got 0 of 10, and the merge was blocked. So the check
+   catches worse answers, not every bad instruction.
 6. **Deployment.** A merge builds one image, deploys it to staging and tests it there, including one real
    investigation. Production waits for your approval in GitHub and gets the same image.
    *Proof: a deploy into empty databases works, up to a pull request.*

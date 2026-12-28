@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from mcp_servers.repo import PublishError
 from server.changes import Change
 from server.github import GitHub
-from server.settings import repository_name, run_app, secret, setting
+from server.settings import health, repository_name, run_app, secret, setting
 from server.store import open_pool
 
 
@@ -79,8 +79,8 @@ def create_executor_app(database_url: str, repository: str, github: GitHub, toke
             raise HTTPException(401, "Wrong token.")
 
     @app.get("/health")
-    async def health():
-        return {"ok": True}
+    async def get_health():
+        return health()
 
     @app.post("/pull-requests")
     async def open_pull_request(body: Approval, authorization: Annotated[str, Header()] = ""):

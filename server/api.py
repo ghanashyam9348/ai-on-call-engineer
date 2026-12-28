@@ -22,6 +22,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from agent.schema import Alert
 from mcp_servers.common import Service
 from mcp_servers.repo import Executor, LocalRepo
+from server import settings
 from server.accounts import create_tables
 from server.auth import COOKIE, SESSION, hash_token, sign_in
 from server.changes import Change
@@ -88,7 +89,7 @@ private = APIRouter(prefix="/api", dependencies=[Depends(signed_in)])
 @public.get("/health")
 async def health():
     """Asked every few seconds, so it leaves the database alone and lets it sleep."""
-    return {"ok": True}
+    return settings.health()
 
 
 @public.post("/login")
