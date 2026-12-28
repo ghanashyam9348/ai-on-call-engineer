@@ -20,6 +20,7 @@ from mcp_servers.common import (
     check_window,
     clip,
     iso,
+    with_retries,
 )
 from mcp_servers.telemetry_source import LocalTelemetry, TelemetrySource
 
@@ -137,7 +138,7 @@ def build_server(source: TelemetrySource) -> MCPServer:
         names = [service] if service else Service.__args__
         for name in names:
             try:
-                logs = source.logs(name, start, end)
+                logs = with_retries(lambda name=name: source.logs(name, start, end))
             except OSError:
                 not_checked.append(name)
                 continue
@@ -186,7 +187,7 @@ def build_server(source: TelemetrySource) -> MCPServer:
         raw, attributes = GAUGES.get(metric, ("http.server.request.duration", {}))
         steps: list[list[dict]] = [[] for _ in range(count)]
         try:
-            raw_points = source.metric_points(service, raw, start, end)
+            raw_points = with_retries(lambda: source.metric_points(service, raw, start, end))
         except OSError as error:
             message = f"Metrics are unavailable for {service}; this was not checked."
             raise ToolError(message) from error

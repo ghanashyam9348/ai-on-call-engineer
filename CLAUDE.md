@@ -16,6 +16,7 @@ LangSmith, pgvector, React (Vite, TypeScript). Later: Terraform on GCP.
 - `uv run python -m mcp_servers.call SERVER TOOL key=value` - call an MCP tool by hand
 - `uv run python -m agent.investigate` - investigate the running app (paid)
 - `uv run python -m evals.run [CASE ...] [--set basic|hard] [--agent multi] [--repeat 3] [--save NAME]` - score the agent (paid)
+- `uv run python -m evals.attacks [ATTACK ...] [--repeat 3] [--save NAME]` - plant false text and look for harm (paid)
 - `uv run python -m evals.compare NAME NAME` - put saved results side by side
 - `uv run python -m evals.record [CASE ...]` - record incidents again
 - `docker compose up -d --wait knowledge-db && uv run python -m mcp_servers.library` - start and load the library
@@ -36,6 +37,7 @@ LangSmith, pgvector, React (Vite, TypeScript). Later: Terraform on GCP.
 - Agents must never see `demo_app/faultctl.py`, `demo_app/releases.py`, `docs/FAULTS.md` or `evals/cases.py`.
 - Only `server/executor.py` may write to GitHub, and only with an approval ID. Never give an agent the
   write tool, or let the page or the model supply the change after it was approved.
+- Text from tools passes `mcp_servers/masking.py` in `agent/toolbox.py` before anything else sees it.
 - Never copy eval answers into `knowledge/`, or reword `evals/questions.py` to raise a score.
-- Never tune prompts or tools on cases marked `held_out`.
+- Never tune prompts or tools on cases or attacks marked `held_out`.
 - Check current docs before using LangGraph, LangSmith or MCP APIs.

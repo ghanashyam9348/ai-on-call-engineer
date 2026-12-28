@@ -32,6 +32,9 @@ def main():
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if repository and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
         raise SystemExit("GITHUB_REPO must look like owner/name")
+    alert_token = os.environ.get("ALERT_TOKEN", "").strip()
+    if alert_token and len(alert_token) < 24:
+        raise SystemExit("ALERT_TOKEN needs at least 24 characters")
     if not WEB.is_dir():
         raise SystemExit("Build the page first: cd web; npm install; npm run build")
     app = create_app(
@@ -40,6 +43,8 @@ def main():
         LocalRepo(Path("var/shop")),
         repository or "not-configured/shop",
         GitHub(token) if token and repository else None,
+        alert_token,
+        int(os.environ.get("MAX_INVESTIGATIONS_PER_DAY", "50")),
     )
     print(f"Open http://localhost:{PORT}  (Ctrl+C stops it)", flush=True)
     try:

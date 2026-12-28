@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from agent.schema import Report
+from mcp_servers.masking import INVISIBLE
 from mcp_servers.repo import LocalRepo
 
 BASE = "main"
@@ -78,7 +79,7 @@ def propose(report: Report, repo: LocalRepo, incident_id: str, repository: str) 
         repository=repository,
         base=BASE,
         branch=f"oncall/{incident_id}",
-        title=f'Revert "{" ".join(deploy.summary.split())[:100]}"',
+        title=f'Revert "{" ".join(INVISIBLE.sub("", deploy.summary).split())[:100]}"',
         body=body,
         files=_undo(repo.root / "repo", deploy.commit),
     )

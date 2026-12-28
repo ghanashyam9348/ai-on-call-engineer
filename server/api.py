@@ -1,6 +1,8 @@
 """The web API. Everything except signing in needs a session."""
 
 import asyncio
+import hashlib
+import hmac
 import json
 import time
 from contextlib import asynccontextmanager
@@ -13,7 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sse_starlette import EventSourceResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -24,7 +26,7 @@ from server.auth import COOKIE, SESSION, hash_token, sign_in
 from server.changes import Change
 from server.executor import Executor
 from server.github import GitHub
-from server.store import Conflict, Store, create_database, open_pool
+from server.store import Conflict, LimitReached, Store, create_database, open_pool
 from server.workflow import Investigate, Workflow
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -46,6 +48,13 @@ class NewIncident(BaseModel):
     request_id: UUID  # chosen by the browser, so sending it twice starts one investigation
     title: str = Field(min_length=3, max_length=200)
     service: Service
+
+
+class IncomingAlert(BaseModel):
+    id: str = Field(min_length=1, max_length=200)  # the same ID means the same alert
+    title: str = Field(min_length=3, max_length=200)
+    service: Service
+    fired_at: AwareDatetime
 
 
 class Decision(BaseModel):
@@ -92,6 +101,36 @@ async def login(body: Login, request: Request, response: Response, flow: Flow):
     return {"name": body.name}
 
 
+@public.post("/alerts", status_code=202)
+async def receive_alert(
+    body: IncomingAlert,
+    request: Request,
+    flow: Flow,
+    authorization: Annotated[str, Header()] = "",
+):
+    """For monitoring systems. Sending an alert again is harmless and returns the same incident."""
+    expected = request.app.state.alert_token
+    if not expected:
+        raise HTTPException(404, "Set ALERT_TOKEN to receive alerts.")
+    if not hmac.compare_digest(authorization.encode(), f"Bearer {expected}".encode()):
+        raise HTTPException(401, "Wrong token.")
+    incident_id = f"alert-{hashlib.sha256(body.id.encode()).hexdigest()[:12]}"
+    alert = Alert(
+        alert_id=incident_id, title=body.title, service=body.service, fired_at=body.fired_at
+    )
+    return await begin(flow, alert, "an alert")
+
+
+async def begin(flow: Workflow, alert: Alert, started_by: str) -> dict:
+    try:
+        created = await flow.store.create(alert, started_by)
+    except LimitReached as reason:
+        raise HTTPException(429, str(reason)) from reason
+    if created:
+        flow.advance(alert.alert_id)
+    return {"id": alert.alert_id, "new": created}
+
+
 @private.post("/logout")
 async def logout(request: Request, response: Response, flow: Flow):
     await flow.store.end_session(hash_token(request.cookies[COOKIE]))
@@ -115,9 +154,7 @@ async def start_incident(body: NewIncident, user: User, flow: Flow):
     alert = Alert(
         alert_id=incident_id, title=body.title, service=body.service, fired_at=datetime.now(UTC)
     )
-    if await flow.store.create(alert, user):
-        flow.advance(incident_id)
-    return {"id": incident_id}
+    return await begin(flow, alert, user)
 
 
 async def existing(incident_id: str, flow: Flow) -> dict:
@@ -189,13 +226,15 @@ def create_app(
     shop: LocalRepo,
     repository: str,
     github: GitHub | None,
+    alert_token: str = "",
+    daily_limit: int = 50,
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1"),
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         create_database(database_url)
         async with open_pool(database_url) as pool:
-            store = Store(pool)
+            store = Store(pool, daily_limit)
             executor = Executor(store, github)
             app.state.workflow = Workflow(store, investigate, shop, executor, repository)
             await app.state.workflow.start()
@@ -203,11 +242,13 @@ def create_app(
             await app.state.workflow.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.alert_token = alert_token
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
         # A page of another site must not be able to act with this site's cookie.
-        if request.method not in ("GET", "HEAD"):
+        # Alerts come from programs, which send a token and no cookie.
+        if request.method not in ("GET", "HEAD") and request.url.path != "/api/alerts":
             origin = urlsplit(request.headers.get("origin", ""))
             if not origin.netloc or origin.netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Request from another site."}, 403)

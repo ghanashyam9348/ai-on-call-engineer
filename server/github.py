@@ -1,5 +1,6 @@
 """Opens a pull request with exactly the files of an approved change."""
 
+import asyncio
 from urllib.parse import quote
 
 import httpx
@@ -19,21 +20,30 @@ class GitHub:
             "User-Agent": "oncall-agent",
         }
         self._transport = transport
+        self.waits_s = (1, 4)  # before the second and third try
 
     async def open_pull_request(self, change: Change) -> str:
         """Returns the address of the pull request. Safe to repeat: it finds an earlier one."""
-        try:
-            async with httpx.AsyncClient(
-                base_url=f"{API}/repos/{change.repository}/",
-                headers=self._headers,
-                transport=self._transport,
-                timeout=20,
-            ) as http:
-                return await self._open(http, change)
-        except httpx.HTTPStatusError as error:
-            raise PublishError(_explain(error.response.status_code)) from error
-        except httpx.HTTPError as error:
-            raise PublishError("GitHub could not be reached.") from error
+        for wait in (*self.waits_s, None):
+            try:
+                return await self._try(change)
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                if wait is None or (status < 500 and status != 429):
+                    raise PublishError(_explain(status)) from error
+            except httpx.HTTPError as error:
+                if wait is None:
+                    raise PublishError("GitHub could not be reached.") from error
+            await asyncio.sleep(wait)
+
+    async def _try(self, change: Change) -> str:
+        async with httpx.AsyncClient(
+            base_url=f"{API}/repos/{change.repository}/",
+            headers=self._headers,
+            transport=self._transport,
+            timeout=20,
+        ) as http:
+            return await self._open(http, change)
 
     async def _open(self, http: httpx.AsyncClient, change: Change) -> str:
         owner = change.repository.split("/")[0]

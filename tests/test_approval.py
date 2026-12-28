@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import httpx
+import openai
 import pgserver
 import psycopg
 import pytest
@@ -29,6 +30,7 @@ from server.executor import Executor
 from server.github import GitHub
 from server.store import Store, create_database, open_pool
 from server.users import save_user
+from server.workflow import explain
 from tests.conftest import free_ports
 from tests.fake_github import FakeGitHub
 from tests.test_agent import REPORT
@@ -96,11 +98,13 @@ class Investigator:
 
 
 @contextmanager
-def running(database, investigator, shop, github):
+def running(database, investigator, shop, github, **options):
     """A real server. Leaving the block stops it, as a restart would."""
     port = free_ports(1)[0]
     client = GitHub("test-token", github.transport) if github else None
-    app = create_app(database, investigator, shop, "me/shop", client)
+    if client:
+        client.waits_s = (0, 0)
+    app = create_app(database, investigator, shop, "me/shop", client, **options)
     server = uvicorn.Server(
         uvicorn.Config(app, port=port, log_level="error", timeout_graceful_shutdown=1)
     )
@@ -438,7 +442,7 @@ def test_the_audit_log_and_decisions_cannot_be_edited(database, shop, github):
         decide(client, incident, "reject")
     with psycopg.connect(database, autocommit=True) as conn:
         kinds = [k for (k,) in conn.execute("SELECT kind FROM events ORDER BY id").fetchall()]
-        assert kinds == ["started", "tool", "report", "status", "decision"]
+        assert kinds == ["started", "attempt", "tool", "report", "status", "decision"]
         for table in ("events", "decisions"):
             with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
                 conn.execute(f"DELETE FROM {table}")  # noqa: S608
@@ -517,11 +521,121 @@ def test_steps_are_streamed_and_can_be_picked_up_again(database, shop, github):
 
     with running(database, Investigator(shop), shop, github) as url, browser(url) as client:
         path = f"/api/incidents/{start(client)}/events"
-        ids, events = read(client, path, 4)
-        assert [e["kind"] for e in events] == ["started", "tool", "report", "status"]
-        assert events[1]["arguments"] == {"service": "payments"}
-        _, rest = read(client, path, 2, **{"Last-Event-ID": ids[1]})
+        ids, events = read(client, path, 5)
+        kinds = ["started", "attempt", "tool", "report", "status"]
+        assert [e["kind"] for e in events] == kinds
+        assert events[2]["arguments"] == {"service": "payments"}
+        _, rest = read(client, path, 2, **{"Last-Event-ID": ids[2]})
         assert [e["kind"] for e in rest] == ["report", "status"]
+
+
+# --- alerts, limits and retries ---
+
+ALERT_TOKEN = "only-for-tests-alert-token"  # noqa: S105
+ALERT = {"id": "a-1", "title": "orders fail", "service": "orders"}
+
+
+def send_alert(url, token=ALERT_TOKEN, **changes) -> httpx.Response:
+    body = ALERT | {"fired_at": datetime.now(UTC).isoformat()} | changes
+    return httpx.post(f"{url}/api/alerts", json=body, headers={"Authorization": f"Bearer {token}"})
+
+
+def test_one_alert_starts_one_investigation(database, shop, github):
+    investigator = Investigator(shop)
+    options = {"alert_token": ALERT_TOKEN}
+    with running(database, investigator, shop, github, **options) as url, browser(url) as client:
+        with ThreadPoolExecutor(8) as pool:
+            answers = [a.json() for a in pool.map(lambda _: send_alert(url), range(8))]
+        assert len({a["id"] for a in answers}) == 1
+        assert sum(a["new"] for a in answers) == 1
+        wait(client, answers[0]["id"], "awaiting_approval")
+        assert send_alert(url, title="orders fail again").json()["new"] is False
+        assert send_alert(url, id="a-2").json()["new"] is True
+    with running(database, investigator, shop, github, **options) as url:
+        assert send_alert(url).json()["new"] is False
+    assert investigator.runs == 2
+    assert github.writes == []
+
+
+def test_alerts_need_the_token_and_the_token_opens_nothing_else(database, shop, github):
+    with running(database, Investigator(shop), shop, github, alert_token=ALERT_TOKEN) as url:
+        assert send_alert(url, token="wrong").status_code == 401  # noqa: S106
+        headers = {"Authorization": f"Bearer {ALERT_TOKEN}"}
+        assert httpx.get(f"{url}/api/incidents", headers=headers).status_code == 401
+    with running(database, Investigator(shop), shop, github) as url:
+        assert send_alert(url).status_code == 404
+
+
+def test_the_daily_limit_covers_alerts_people_and_retries(database, shop, github):
+    investigator = Investigator(shop)
+    investigator.crash = True
+    options = {"alert_token": ALERT_TOKEN, "daily_limit": 2}
+    with running(database, investigator, shop, github, **options) as url, browser(url) as client:
+        incident_id = send_alert(url).json()["id"]
+        wait(client, incident_id, "failed")
+        client.post(f"/api/incidents/{incident_id}/retry")
+        while investigator.runs < 2:
+            time.sleep(0.02)
+        wait(client, incident_id, "failed")
+        client.post(f"/api/incidents/{incident_id}/retry")
+        time.sleep(0.5)
+        assert "limit of 2" in wait(client, incident_id, "failed")["note"]
+        assert send_alert(url, id="a-2").status_code == 429
+        body = {"request_id": str(uuid.uuid4()), "title": "orders fail", "service": "orders"}
+        assert client.post("/api/incidents", json=body).status_code == 429
+        assert send_alert(url).status_code == 202  # known already, so it costs nothing
+    assert investigator.runs == 2
+
+
+def test_only_a_few_investigations_run_at_once(database, shop, github):
+    investigator = Investigator(shop)
+    investigator.hold.clear()
+    with running(database, investigator, shop, github) as url, browser(url) as client:
+        ids = [start(client) for _ in range(5)]
+        time.sleep(1)
+        assert investigator.runs == 3
+        investigator.hold.set()
+        for incident_id in ids:
+            wait(client, incident_id, "awaiting_approval")
+    assert investigator.runs == 5
+
+
+def test_an_investigation_that_hangs_is_stopped(database, shop, github, monkeypatch):
+    monkeypatch.setattr("server.workflow.LONGEST_S", 0.3)
+    investigator = Investigator(shop)
+    investigator.hold.clear()
+    with running(database, investigator, shop, github) as url, browser(url) as client:
+        assert "too long" in wait(client, start(client), "failed")["note"]
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "told"),
+    [
+        (429, "credit_balance_exhausted", "no credit left"),
+        (401, "invalid_api_key", "OPENAI_API_KEY"),
+        (500, None, "Try again in a minute"),
+    ],
+)
+def test_openai_failures_are_explained(status, code, told):
+    answer = httpx.Response(status, request=httpx.Request("POST", "http://openai.example"))
+    kinds = {429: openai.RateLimitError, 401: openai.AuthenticationError}
+    error = kinds.get(status, openai.InternalServerError)("secret", response=answer, body=None)
+    error.code = code
+    for _ in range(3):  # as the tool connections deliver it
+        error = ExceptionGroup("unhandled errors in a TaskGroup", [error])
+    note = explain(error, "inc-1")
+    assert told in note
+    assert "secret" not in note
+
+
+def test_a_short_github_outage_is_not_noticed(database, shop, github):
+    github.fail = {("POST", "git/commits"): 502}
+    github.recover_after = 2
+    with running(database, Investigator(shop), shop, github) as url, browser(url) as client:
+        incident = wait(client, start(client), "awaiting_approval")
+        decide(client, incident)
+        wait(client, incident["id"], "opened")
+    assert len(github.pulls) == 1
 
 
 # --- helpers ---

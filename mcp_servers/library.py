@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 from psycopg.rows import class_row
 from pydantic import BaseModel, Field
 
+from mcp_servers.common import with_retries
+
 log = logging.getLogger(__name__)
 
 DEFAULT_URL = "postgresql://postgres@127.0.0.1:5433/postgres"
@@ -150,11 +152,15 @@ class Library:
         )
 
     def _select(self, sql: str, values: tuple) -> list[Passage]:
-        try:
-            with psycopg.connect(self.url, connect_timeout=5) as conn:
-                return conn.cursor(row_factory=class_row(Passage)).execute(sql, values).fetchall()
-        except psycopg.Error as error:
-            raise OSError("cannot read the library; is it running and loaded?") from error
+        def read():
+            try:
+                with psycopg.connect(self.url, connect_timeout=5) as conn:
+                    rows = conn.cursor(row_factory=class_row(Passage))
+                    return rows.execute(sql, values).fetchall()
+            except psycopg.Error as error:
+                raise OSError("cannot read the library; is it running and loaded?") from error
+
+        return with_retries(read)  # calls to OpenAI are retried by its own client
 
 
 def _fingerprint(passage: Passage) -> str:

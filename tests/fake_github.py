@@ -17,6 +17,7 @@ class FakeGitHub:
         self.writes = []
         self.fail = {}  # (method, first part of path) -> status, or None for no answer
         self.delay_s = 0
+        self.recover_after = None  # how many failures until requests work again
 
     @property
     def transport(self):
@@ -35,6 +36,10 @@ class FakeGitHub:
         body = json.loads(request.content) if request.content else {}
         for (method, start), status in self.fail.items():
             if request.method == method and path.startswith(start):
+                if self.recover_after == 0:
+                    continue
+                if self.recover_after:
+                    self.recover_after -= 1
                 if status is None:
                     raise httpx.ConnectError("no answer: Bearer test-token")
                 return httpx.Response(status, json={})

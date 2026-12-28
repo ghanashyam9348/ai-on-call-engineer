@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import TypedDict
 
+import openai
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -21,12 +22,32 @@ from mcp_servers import repo
 from mcp_servers.repo import PublishError
 from server.changes import CannotPropose, propose
 from server.executor import Executor
-from server.store import Store
+from server.store import LimitReached, Store
 
 log = logging.getLogger(__name__)
 
 OnCall = Callable[[str, dict, bool], Awaitable[None]]
+AT_ONCE = 3  # investigations; others wait
+LONGEST_S = 300  # a hard stop, above the agent's own limit of 150
 Investigate = Callable[[Alert, OnCall], Awaitable[tuple[Result, dict]]]
+
+
+def explain(error: Exception, incident_id: str) -> str:
+    """What people are told. Anything unexpected goes to the log only."""
+    while isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]  # the tool connections wrap errors in groups
+    if isinstance(error, PublishError | LimitReached):
+        return str(error)
+    if isinstance(error, TimeoutError):
+        return "The investigation took too long and was stopped."
+    log.error("incident %s stopped", incident_id, exc_info=error)
+    if isinstance(error, openai.OpenAIError):
+        if getattr(error, "code", None) in ("credit_balance_exhausted", "insufficient_quota"):
+            return "The OpenAI account has no credit left. Add credit, then try again."
+        if isinstance(error, openai.AuthenticationError):
+            return "OpenAI did not accept the key. Check OPENAI_API_KEY."
+        return "OpenAI did not answer as expected. Try again in a minute."
+    return "Something went wrong. The server's log has the details."
 
 
 class Position(TypedDict):
@@ -49,6 +70,7 @@ class Workflow:
         self.writer = repo.build_server(shop, executor=executor)
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: set[asyncio.Task] = set()
+        self._slots = asyncio.Semaphore(AT_ONCE)
 
         graph = StateGraph(Position)
         graph.add_node("investigate", self._investigate)
@@ -92,12 +114,8 @@ class Workflow:
                         await self.graph.ainvoke(Command(resume=True), config)
                 elif state.next:
                     await self.graph.ainvoke(None, config)
-            except PublishError as error:
-                await self.store.set_status(incident_id, "failed", str(error))
-            except Exception:
-                log.exception("incident %s stopped", incident_id)
-                note = "Something went wrong. The server's log has the details."
-                await self.store.set_status(incident_id, "failed", note)
+            except Exception as error:
+                await self.store.set_status(incident_id, "failed", explain(error, incident_id))
 
     async def _investigate(self, state: Position):
         incident_id = state["incident_id"]
@@ -108,7 +126,10 @@ class Workflow:
             data = {"tool": tool, "arguments": shown, "failed": failed}
             await self.store.log(incident_id, "tool", data)
 
-        result, usage = await self.investigate(Alert(**incident["alert"]), on_call)
+        async with self._slots:
+            await self.store.count_attempt(incident_id)
+            async with asyncio.timeout(LONGEST_S):
+                result, usage = await self.investigate(Alert(**incident["alert"]), on_call)
         report = result.report.model_dump(mode="json")
         cited = {e.evidence_id for e in result.report.evidence}
         evidence = {i: text[:4000] for i, text in result.evidence.items() if i in cited}

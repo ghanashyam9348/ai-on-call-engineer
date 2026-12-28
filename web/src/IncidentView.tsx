@@ -180,6 +180,14 @@ function Outcome({ incident, reload }: { incident: Incident; reload: () => void 
   );
 }
 
+/** Characters that hide or reorder text must not slip past the person who approves. */
+function visible(text: string) {
+  return text.replace(
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu,
+    (c) => `[hidden character U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`,
+  );
+}
+
 function Diff({ text }: { text: string }) {
   const kind = (line: string) => {
     if (line.startsWith("+++") || line.startsWith("---")) return "file";
@@ -191,7 +199,7 @@ function Diff({ text }: { text: string }) {
   return (
     <pre className="diff" aria-label="The exact change">
       {text.trimEnd().split("\n").map((line, i) => (
-        <span key={i} className={kind(line)}>{line || " "}</span>
+        <span key={i} className={kind(line)}>{visible(line) || " "}</span>
       ))}
     </pre>
   );
@@ -221,6 +229,8 @@ function describe(step: Step): string {
       const given = Object.entries(step.arguments ?? {}).map(([k, v]) => `${k}: ${v}`);
       return `${step.tool} (${given.join(", ")})${step.failed ? " failed" : ""}`;
     }
+    case "attempt":
+      return "The agent began";
     case "report":
       return "The agent submitted its report";
     case "status":
