@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from mcp import Client, MCPError
@@ -18,6 +19,8 @@ class Toolbox:
         self.instructions: list[str] = []
         self.evidence: dict[str, str] = {}  # ID -> the item it came with, as JSON
         self._owner: dict[str, Client] = {}
+        # Told about every call: name, arguments, whether it failed.
+        self.on_call: Callable[[str, dict, bool], Awaitable[None]] | None = None
 
     async def add(self, client: Client):
         if client.instructions:
@@ -29,6 +32,7 @@ class Toolbox:
     def only(self, *names: str) -> "Toolbox":
         """A toolbox with just these tools and a memory of its own."""
         part = Toolbox()
+        part.on_call = self.on_call
         part.specs = [s for s in self.specs if s["function"]["name"] in names]
         part._owner = {name: client for name, client in self._owner.items() if name in names}
         used = {id(client) for client in part._owner.values()}
@@ -41,6 +45,12 @@ class Toolbox:
 
     async def call(self, name: str, arguments: dict) -> tuple[str, bool]:
         """Returns the result as text, and whether it is an error."""
+        text, failed = await self._call(name, arguments)
+        if self.on_call:
+            await self.on_call(name, arguments, failed)
+        return text, failed
+
+    async def _call(self, name: str, arguments: dict) -> tuple[str, bool]:
         if name not in self._owner:
             return f"There is no tool named {name}.", True
         try:

@@ -4,3 +4,5 @@ __pycache__/
 .ruff_cache/
 var/
 .env
+node_modules/
+web/dist/

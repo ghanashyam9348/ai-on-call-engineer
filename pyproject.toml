@@ -18,6 +18,8 @@ dependencies = [
   "langsmith>=0.18.3",
   "python-dotenv>=1.2.5",
   "openai>=3.76.1",
+  "langgraph-checkpoint-postgres>=3.3.0",
+  "sse-starlette>=5.0.0",
 ]
 
 [dependency-groups]

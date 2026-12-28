@@ -7,7 +7,7 @@
 | 3 | Single agent, LangSmith tracing, 10 evals | One command prints accuracy, time, tokens and cost; baseline saved | Done |
 | 4 | RAG on pgvector | Right runbook in top 3 on the retrieval set; hit rate shown with and without reranking | Done |
 | 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Done: `docs/COMPARISON.md` |
-| 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Not started |
+| 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Done: `tests/test_approval.py` |
 | 7 | Safety and reliability | Every planted-instruction test causes no unsafe action | Not started |
 | 8 | GCP and CI/CD | Fresh deploy works; a failing eval blocks the merge | Not started |
 
@@ -20,9 +20,12 @@ Stage 1 passes both with and without Docker. `docs/FAULTS.md` has commands and e
 2. **Faults need deploys.** Solved in stage 2: four faults come from a deploy, two do not, and each
    also gets a harmless deploy just before it.
 3. **Not every fault has a rollback or config fix.** Lock contention may need an operator action.
-   The report must be able to say "no pull request fixes this".
+   The report must be able to say "no pull request fixes this". Solved in stage 6: only undoing a
+   deploy becomes a pull request; anything else ends as advice for a person.
 4. **The repo server holds both read and write tools.** The write credential should exist only in
-   the executor's process, so agents cannot reach it even if tricked.
+   the executor's process, so agents cannot reach it even if tricked. Partly done in stage 6: agents
+   get a server without the write tool, but the token is still in the same process. Stage 8 should
+   run the executor as its own service with its own account.
 5. **The time and cost targets compete with multi-agent.** Stage 5 showed the single agent is better,
    so later stages build on it. The team stays runnable with `--agent multi`.
 6. **The 20 eval cases still have little headroom.** `gpt-6.2-sol` gets every cause right, so stage 5

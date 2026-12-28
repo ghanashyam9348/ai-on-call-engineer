@@ -1,6 +1,7 @@
 """MCP server for deploys and code changes: python -m mcp_servers.repo"""
 
 import json
+import logging
 import os
 import subprocess
 from datetime import datetime, timedelta
@@ -12,6 +13,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from mcp_servers.common import READ_ONLY, UNTRUSTED, End, Service, Start, check_window
+
+log = logging.getLogger(__name__)
 
 MAX_DIFF = 8000
 
@@ -45,8 +48,17 @@ class RepoSource(Protocol):
     def diff(self, commit: str) -> Diff | None: ...
 
 
+class PublishError(Exception):
+    """The message is shown to people."""
+
+
+class Executor(Protocol):
+    async def open_pull_request(self, approval_id: str) -> str:
+        """Raises PublishError."""
+
+
 class LocalRepo:
-    """Reads the generated shop history. Stage 6 adds a GitHub version."""
+    """Reads the generated shop history."""
 
     def __init__(self, root: Path):
         self.root = root
@@ -84,7 +96,8 @@ class LocalRepo:
         )
 
 
-def build_server(source: RepoSource, allow_writes: bool = False) -> MCPServer:
+def build_server(source: RepoSource, executor: Executor | None = None) -> MCPServer:
+    """Without an executor the server is read-only. Agents only ever get that version."""
     server = MCPServer(
         "repo",
         instructions=(
@@ -130,12 +143,20 @@ def build_server(source: RepoSource, allow_writes: bool = False) -> MCPServer:
             raise ToolError(f"No commit {commit}. Use a commit returned by list_deploys.")
         return diff
 
-    if allow_writes:
+    if executor:
 
         @server.tool()
-        def open_pull_request(approval_id: str) -> str:
-            """Open the pull request that a person approved."""
-            raise ToolError("Opening pull requests is not available before stage 6.")
+        async def open_pull_request(approval_id: str) -> str:
+            """Open the pull request that a person approved. Returns its address."""
+            try:
+                return await executor.open_pull_request(approval_id)
+            except PublishError as error:
+                raise ToolError(str(error)) from error
+            except Exception as error:
+                log.exception("could not open a pull request")
+                raise ToolError(
+                    "Something went wrong. The server's log has the details."
+                ) from error
 
     return server
 

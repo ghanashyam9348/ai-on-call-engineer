@@ -49,13 +49,27 @@ async def run(design: str) -> str:
         service="orders",
         fired_at=now,
     )
+    result, _ = await investigate_live(alert, design=design)
+    return show(result, model_name())
+
+
+async def investigate_live(alert: Alert, on_call=None, design: str = "single") -> tuple:
+    """Investigate the running demo app. Returns the result and what it used."""
     servers = [
         observability.build_server(LocalTelemetry(Path("var/telemetry"))),
         repo.build_server(repo.LocalRepo(Path("var/shop"))),
         knowledge.build_server(open_library()),
     ]
     async with open_toolbox(servers) as toolbox:
-        return show(await DESIGNS[design](alert, toolbox, create_model()), model_name())
+        toolbox.on_call = on_call
+        result = await DESIGNS[design](alert, toolbox, create_model())
+    usage = {
+        "seconds": round(result.seconds, 1),
+        "tool_calls": len(result.tool_calls),
+        "cost": round(result.usage.cost(model_name()), 4),
+        "model": model_name(),
+    }
+    return result, usage
 
 
 def main():
