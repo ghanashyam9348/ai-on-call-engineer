@@ -9,11 +9,13 @@ import base64
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from demo_app.faultctl import HISTORY_DIR
+from demo_app.releases import ReleaseHistory
 
 
 def publish(repo: Path, address: str, token: str, overwrite: bool = False):
@@ -53,15 +55,31 @@ def publish(repo: Path, address: str, token: str, overwrite: bool = False):
         raise SystemExit(f"The upload failed: {pushed.stderr.strip()[-500:]}")
 
 
+def recorded_history(folder: Path) -> Path:
+    """One version of the shop's code that every recorded incident with a guilty deploy fits.
+
+    Each guilty change is in a file of its own, so their fixes can be merged in any order.
+    """
+    history = ReleaseHistory(folder)
+    for fault in ("payments-missing-rate", "orders-connection-leak", "inventory-memory-leak"):
+        history.before_fault(fault)
+    return history.repo
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split(":")[0])
     parser.add_argument("--overwrite", action="store_true", help="replace main on GitHub")
+    parser.add_argument(
+        "--recorded", action="store_true", help="send the code for the recorded incidents"
+    )
     args = parser.parse_args()
     load_dotenv()
     name, token = (os.environ.get(k, "").strip() for k in ("GITHUB_REPO", "GITHUB_TOKEN"))
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", name) or not token:
         raise SystemExit("Set GITHUB_REPO (owner/name) and GITHUB_TOKEN in .env")
-    publish(HISTORY_DIR / "repo", f"https://github.com/{name}.git", token, args.overwrite)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        repo = recorded_history(Path(temp)) if args.recorded else HISTORY_DIR / "repo"
+        publish(repo, f"https://github.com/{name}.git", token, args.overwrite)
     print(f"Sent the shop's history to {name}.")
 
 

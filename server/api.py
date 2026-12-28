@@ -21,12 +21,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agent.schema import Alert
 from mcp_servers.common import Service
-from mcp_servers.repo import LocalRepo
+from mcp_servers.repo import Executor, LocalRepo
+from server.accounts import create_tables
 from server.auth import COOKIE, SESSION, hash_token, sign_in
 from server.changes import Change
-from server.executor import Executor
-from server.github import GitHub
-from server.store import Conflict, LimitReached, Store, create_database, open_pool
+from server.recorded import Recordings
+from server.settings import LOCAL_HOSTS
+from server.store import Conflict, LimitReached, Store, open_pool
 from server.workflow import Investigate, Workflow
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -48,6 +49,7 @@ class NewIncident(BaseModel):
     request_id: UUID  # chosen by the browser, so sending it twice starts one investigation
     title: str = Field(min_length=3, max_length=200)
     service: Service
+    recording: str | None = Field(None, max_length=40)  # instead of the running shop
 
 
 class IncomingAlert(BaseModel):
@@ -55,6 +57,7 @@ class IncomingAlert(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     service: Service
     fired_at: AwareDatetime
+    recording: str | None = Field(None, max_length=40)
 
 
 class Decision(BaseModel):
@@ -82,6 +85,12 @@ public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(signed_in)])
 
 
+@public.get("/health")
+async def health():
+    """Asked every few seconds, so it leaves the database alone and lets it sleep."""
+    return {"ok": True}
+
+
 @public.post("/login")
 async def login(body: Login, request: Request, response: Response, flow: Flow):
     try:
@@ -96,7 +105,8 @@ async def login(body: Login, request: Request, response: Response, flow: Flow):
         max_age=int(SESSION.total_seconds()),
         httponly=True,
         samesite="strict",
-        secure=request.url.scheme == "https",
+        # Not by the scheme: behind a proxy that ends HTTPS, this app sees plain HTTP.
+        secure=request.url.hostname not in LOCAL_HOSTS,
     )
     return {"name": body.name}
 
@@ -118,12 +128,19 @@ async def receive_alert(
     alert = Alert(
         alert_id=incident_id, title=body.title, service=body.service, fired_at=body.fired_at
     )
-    return await begin(flow, alert, "an alert")
+    return await begin(flow, alert, "an alert", body.recording)
 
 
-async def begin(flow: Workflow, alert: Alert, started_by: str) -> dict:
+async def begin(flow: Workflow, alert: Alert, started_by: str, recording: str | None) -> dict:
+    if recording:
+        if not flow.recordings or recording not in flow.recordings.alerts:
+            raise HTTPException(404, "There is no such recording.")
+        original = flow.recordings.alerts[recording]
+        alert = original.model_copy(update={"alert_id": alert.alert_id})
+    elif not flow.investigate:
+        raise HTTPException(409, "No shop is running here. Choose a recorded incident.")
     try:
-        created = await flow.store.create(alert, started_by)
+        created = await flow.store.create(alert, started_by, recording)
     except LimitReached as reason:
         raise HTTPException(429, str(reason)) from reason
     if created:
@@ -143,6 +160,19 @@ async def me(user: User):
     return {"name": user}
 
 
+@private.get("/sources")
+async def sources(flow: Flow):
+    """What can be investigated here."""
+    recorded = flow.recordings.alerts if flow.recordings else {}
+    return {
+        "live": flow.investigate is not None,
+        "recordings": [
+            {"id": key, "title": a.title, "service": a.service, "fired_at": a.fired_at}
+            for key, a in recorded.items()
+        ],
+    }
+
+
 @private.get("/incidents")
 async def list_incidents(flow: Flow):
     return await flow.store.incidents()
@@ -154,7 +184,7 @@ async def start_incident(body: NewIncident, user: User, flow: Flow):
     alert = Alert(
         alert_id=incident_id, title=body.title, service=body.service, fired_at=datetime.now(UTC)
     )
-    return await begin(flow, alert, user)
+    return await begin(flow, alert, user, body.recording)
 
 
 async def existing(incident_id: str, flow: Flow) -> dict:
@@ -194,10 +224,14 @@ async def stream_events(
         last = last_event_id
         end = time.monotonic() + STREAM_S
         while time.monotonic() < end:
+            busy = await flow.store.is_busy(incident["id"])  # asked first, so no event is missed
             for event in await flow.store.events(incident["id"], last):
                 last = event["id"]
                 data = {"at": event["at"].isoformat(), "kind": event["kind"]} | event["data"]
                 yield {"id": str(last), "data": json.dumps(data)}
+            if not busy:
+                yield {"event": "end", "data": "{}"}  # the page then stops asking
+                return
             await asyncio.sleep(0.5)
 
     return EventSourceResponse(events())
@@ -222,21 +256,25 @@ async def retry(incident: Incident, user: User, flow: Flow):
 
 def create_app(
     database_url: str,
-    investigate: Investigate,
-    shop: LocalRepo,
+    investigate: Investigate | None,
+    shop: LocalRepo | None,
     repository: str,
-    github: GitHub | None,
+    executor: Executor,
     alert_token: str = "",
     daily_limit: int = 50,
-    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1"),
+    allowed_hosts: tuple[str, ...] = LOCAL_HOSTS,
+    recordings: Recordings | None = None,
+    set_up: bool = True,  # False if the database account may not create tables
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        create_database(database_url)
+        if set_up:
+            create_tables(database_url)
         async with open_pool(database_url) as pool:
             store = Store(pool, daily_limit)
-            executor = Executor(store, github)
-            app.state.workflow = Workflow(store, investigate, shop, executor, repository)
+            app.state.workflow = Workflow(
+                store, investigate, shop, executor, repository, recordings
+            )
             await app.state.workflow.start()
             yield
             await app.state.workflow.stop()

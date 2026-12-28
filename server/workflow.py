@@ -21,7 +21,7 @@ from agent.schema import Alert, Report
 from mcp_servers import repo
 from mcp_servers.repo import PublishError
 from server.changes import CannotPropose, propose
-from server.executor import Executor
+from server.recorded import Recordings
 from server.store import LimitReached, Store
 
 log = logging.getLogger(__name__)
@@ -58,15 +58,18 @@ class Workflow:
     def __init__(
         self,
         store: Store,
-        investigate: Investigate,
-        shop: repo.LocalRepo,
-        executor: Executor,
+        investigate: Investigate | None,
+        shop: repo.LocalRepo | None,
+        executor: repo.Executor,
         repository: str,
+        recordings: Recordings | None = None,
     ):
+        """investigate and shop are for the running shop; without them, recordings only."""
         self.store = store
         self.investigate = investigate
         self.shop = shop
         self.repository = repository
+        self.recordings = recordings
         self.writer = repo.build_server(shop, executor=executor)
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: set[asyncio.Task] = set()
@@ -87,7 +90,6 @@ class Workflow:
 
     async def start(self):
         """Continue what an earlier process left unfinished."""
-        await self.saver.setup()
         for incident_id in await self.store.unfinished():
             self.advance(incident_id)
 
@@ -126,10 +128,13 @@ class Workflow:
             data = {"tool": tool, "arguments": shown, "failed": failed}
             await self.store.log(incident_id, "tool", data)
 
+        investigate = self.investigate
+        if incident["recording"]:
+            investigate = self.recordings.investigator(incident["recording"])
         async with self._slots:
             await self.store.count_attempt(incident_id)
             async with asyncio.timeout(LONGEST_S):
-                result, usage = await self.investigate(Alert(**incident["alert"]), on_call)
+                result, usage = await investigate(Alert(**incident["alert"]), on_call)
         report = result.report.model_dump(mode="json")
         cited = {e.evidence_id for e in result.report.evidence}
         evidence = {i: text[:4000] for i, text in result.evidence.items() if i in cited}
@@ -140,10 +145,11 @@ class Workflow:
         incident_id = state["incident_id"]
         incident = await self.store.incident(incident_id)
         report = Report(**incident["report"])
+        shop = self.shop
+        if incident["recording"]:
+            shop = self.recordings.shop(incident["recording"])
         try:
-            change = await asyncio.to_thread(
-                propose, report, self.shop, incident_id, self.repository
-            )
+            change = await asyncio.to_thread(propose, report, shop, incident_id, self.repository)
         except CannotPropose as reason:
             await self.store.set_status(incident_id, "closed", str(reason))
         else:

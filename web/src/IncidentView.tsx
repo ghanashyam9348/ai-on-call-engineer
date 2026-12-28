@@ -5,7 +5,10 @@ import { STATUS } from "./App";
 const words = (name: string) => name.replaceAll("_", " ");
 const time = (iso: string) => new Date(iso).toLocaleTimeString();
 
-export function IncidentView({ id, onChange }: { id: string; onChange: () => void }) {
+type Props = { id: string; listed?: string; onChange: () => void };
+
+/** listed is the status in the list, which also changes when someone else decides. */
+export function IncidentView({ id, listed, onChange }: Props) {
   const [incident, setIncident] = useState<Incident>();
   const [steps, setSteps] = useState<Step[]>([]);
   const [error, setError] = useState("");
@@ -21,16 +24,24 @@ export function IncidentView({ id, onChange }: { id: string; onChange: () => voi
     onChange();
   }, [id, onChange]);
 
+  useEffect(load, [load, listed]);
+
+  // The server ends the stream when it has nothing left to do, so an open page lets it sleep.
+  const busy = !incident || ["investigating", "opening"].includes(incident.status);
   useEffect(() => {
-    load();
+    if (!busy) return;
     const source = new EventSource(`/api/incidents/${encodeURIComponent(id)}/events`);
     source.onmessage = (message) => {
       const step: Step = { id: Number(message.lastEventId), ...JSON.parse(message.data) };
       setSteps((known) => (known.some((s) => s.id === step.id) ? known : [...known, step]));
       if (step.kind !== "tool") load();
     };
+    source.addEventListener("end", () => {
+      source.close();
+      load();
+    });
     return () => source.close();
-  }, [id, load]);
+  }, [id, load, busy]);
 
   if (!incident) return error ? <p role="alert" className="bad">{error}</p> : null;
   return (
@@ -38,6 +49,7 @@ export function IncidentView({ id, onChange }: { id: string; onChange: () => voi
       <h1>{incident.alert.title}</h1>
       <p className="muted">
         <span className={`status ${incident.status}`}>{STATUS[incident.status]}</span>{" "}
+        {incident.recording && `Recording ${incident.recording}, `}
         {incident.alert.service}, started by {incident.created_by} at{" "}
         {new Date(incident.created_at).toLocaleString()}
       </p>

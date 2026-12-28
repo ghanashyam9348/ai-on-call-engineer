@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -16,8 +17,8 @@ from agent.toolbox import open_toolbox
 from demo_app.faultctl import FAULTS
 from demo_app.releases import CAUSES
 from evals import edits, recording
-from evals.cases import CASES
-from evals.run import same_causes, score, summary
+from evals.cases import CASES, CHECK
+from evals.run import enough, same_causes, score, summary
 
 SUBMIT = "submit_report"
 KNOWN = {c.id: c for c in CASES}
@@ -156,6 +157,15 @@ def test_crashed_cases_count_as_wrong(tmp_path):
     result = solve(ScriptedModel(look, good_report), tmp_path)
     right = score(KNOWN["missing-rate"], result, "gpt-6.2-sol")
     assert summary([right], ["other: crashed"])["cause_accuracy"] == 0.5
+
+
+def test_the_pull_request_check_needs_enough_right_causes():
+    right, wrong = (SimpleNamespace(cause=c) for c in (True, False))
+    assert enough([right] * 9 + [wrong], 9)
+    assert not enough([right] * 8 + [wrong] * 2, 9)
+    assert not enough([right] * 8, 9)
+    assert len(CHECK) == 10
+    assert not [c.id for c in CHECK if c.held_out]
 
 
 def test_report_types_cover_every_case():

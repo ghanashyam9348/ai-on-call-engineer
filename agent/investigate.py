@@ -60,9 +60,16 @@ async def investigate_live(alert: Alert, on_call=None, design: str = "single") -
         repo.build_server(repo.LocalRepo(Path("var/shop"))),
         knowledge.build_server(open_library()),
     ]
+    return await investigate_with(servers, alert, None, on_call, design)
+
+
+async def investigate_with(
+    servers: list, alert: Alert, now: datetime | None, on_call=None, design: str = "single"
+) -> tuple:
+    """now is the time the agent believes it is; None means the real one."""
     async with open_toolbox(servers) as toolbox:
         toolbox.on_call = on_call
-        result = await DESIGNS[design](alert, toolbox, create_model())
+        result = await DESIGNS[design](alert, toolbox, create_model(), now=now)
     usage = {
         "seconds": round(result.seconds, 1),
         "tool_calls": len(result.tool_calls),

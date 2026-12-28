@@ -71,9 +71,10 @@ It has no tool that writes, and nothing is sent without a person's approval.
 4. **The approval page shows the real diff unmasked**, because a person must see what is sent. A secret in
    code would show there.
 5. **Logs, diffs and runbooks go to OpenAI and LangSmith** after masking.
-6. **The GitHub token is in the same process as the agent.** The agent has no code or tool to reach it, but
-   separate services would be stronger (stage 8).
-7. **The database trusts every local connection.** Anyone on this computer could forge an approval. Stage 8
-   needs passwords and separate accounts.
+6. **The web app can record approvals.** The GitHub token is only in the executor, a program of its own. But
+   someone who controls the web app could write an approval. The executor would then still send only an
+   undamaged change, to the shop's repository, as a pull request that a person has to merge.
+7. **On a PC the database trusts every local connection.** In the cloud each program has its own account
+   and password, and neither can edit or delete the audit log (`server/accounts.py`).
 8. **Wrong passwords lock a name for 15 minutes**, so someone could lock a colleague out.
 9. **A missed alert.** Over the daily limit alerts are refused with status 429; the sender must notice.

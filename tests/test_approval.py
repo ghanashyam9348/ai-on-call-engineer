@@ -23,12 +23,14 @@ from agent.llm import Usage
 from agent.reporting import Result
 from agent.schema import Report
 from demo_app.releases import CAUSES, FILES, ReleaseHistory
-from mcp_servers.repo import LocalRepo, build_server
+from mcp_servers.repo import LocalRepo, PublishError, build_server
+from server.accounts import EXECUTOR, WEB, create_accounts, create_tables
 from server.api import create_app
 from server.changes import CannotPropose, Change, propose
-from server.executor import Executor
+from server.executor import Executor, create_executor_app
 from server.github import GitHub
-from server.store import Store, create_database, open_pool
+from server.remote import NoExecutor, RemoteExecutor, local_executor
+from server.store import Store, open_pool
 from server.users import save_user
 from server.workflow import explain
 from tests.conftest import free_ports
@@ -37,6 +39,7 @@ from tests.test_agent import REPORT
 
 PASSWORD = "only-for-tests-1234"  # noqa: S105
 FAULT = "payments-missing-rate"
+EXECUTOR_TOKEN = "only-for-tests-executor-token"  # noqa: S105
 
 
 @pytest.fixture(scope="module")
@@ -49,8 +52,13 @@ def postgres(tmp_path_factory):
 @pytest.fixture
 def database(postgres):
     url = make_conninfo(postgres, dbname=f"test_{uuid.uuid4().hex}")
+    create_accounts(url, {WEB: PASSWORD, EXECUTOR: PASSWORD})
     save_user(url, "sam", PASSWORD)
     return url
+
+
+def as_account(database, name):
+    return make_conninfo(database, user=name, password=PASSWORD)
 
 
 @pytest.fixture
@@ -99,12 +107,32 @@ class Investigator:
 
 @contextmanager
 def running(database, investigator, shop, github, **options):
-    """A real server. Leaving the block stops it, as a restart would."""
+    """The web app and the executor as in the cloud: two servers, each with its own account.
+
+    Leaving the block stops both, as a restart would.
+    """
+    options = {"set_up": False} | options
+    web = as_account(database, WEB)
+    if github is None:
+        with serving(create_app(web, investigator, shop, "me/shop", NoExecutor(), **options)) as u:
+            yield u
+        return
+    with serving(executor_app(database, github)) as executor_url:
+        remote = RemoteExecutor(executor_url, EXECUTOR_TOKEN)
+        remote.waits_s = (0, 0)
+        with serving(create_app(web, investigator, shop, "me/shop", remote, **options)) as url:
+            yield url
+
+
+def executor_app(database, github, repository="me/shop"):
+    client = GitHub("test-token", github.transport)
+    client.waits_s = (0, 0)
+    return create_executor_app(as_account(database, EXECUTOR), repository, client, EXECUTOR_TOKEN)
+
+
+@contextmanager
+def serving(app):
     port = free_ports(1)[0]
-    client = GitHub("test-token", github.transport) if github else None
-    if client:
-        client.waits_s = (0, 0)
-    app = create_app(database, investigator, shop, "me/shop", client, **options)
     server = uvicorn.Server(
         uvicorn.Config(app, port=port, log_level="error", timeout_graceful_shutdown=1)
     )
@@ -448,7 +476,112 @@ def test_the_audit_log_and_decisions_cannot_be_edited(database, shop, github):
                 conn.execute(f"DELETE FROM {table}")  # noqa: S608
 
 
+def test_neither_program_can_do_the_work_of_the_other(database, shop, github):
+    """What a stolen password of the web app or the executor is good for."""
+    change = propose(report_for(shop), shop, "inc-1", "me/shop")
+    add_approval(database, "inc-1", str(uuid.uuid4()), change, change.digest)
+    forbidden = {
+        WEB: [
+            "UPDATE incidents SET pull_request_url = 'https://evil.example'",
+            "UPDATE incidents SET created_by = 'other'",
+            "UPDATE decisions SET approved = true",
+            "DELETE FROM events",
+            "ALTER TABLE events DISABLE TRIGGER ALL",
+            "DROP TABLE decisions",
+            "INSERT INTO users VALUES ('eve', 'x')",
+            "CREATE TABLE extra (x int)",
+        ],
+        EXECUTOR: [
+            "SELECT * FROM users",
+            "SELECT * FROM sessions",
+            "SELECT report FROM incidents",
+            "UPDATE incidents SET change = '{}'",
+            "INSERT INTO decisions VALUES ('inc-1', gen_random_uuid(), true, 'x', 'eve')",
+            "INSERT INTO events (incident_id, kind, data) VALUES ('inc-1', 'x', '{}')",
+        ],
+    }
+    for account, statements in forbidden.items():
+        with psycopg.connect(as_account(database, account), autocommit=True) as conn:
+            for statement in statements:
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    conn.execute(statement)
+
+
+def test_the_executor_needs_its_token_and_a_change_for_its_repository(database, shop, github):
+    change = propose(report_for(shop), shop, "inc-1", "me/shop")
+    approval = str(uuid.uuid4())
+    add_approval(database, "inc-1", approval, change, change.digest)
+    good = {"Authorization": f"Bearer {EXECUTOR_TOKEN}"}
+    with serving(executor_app(database, github)) as url:
+        body = {"approval_id": approval}
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            answer = httpx.post(f"{url}/pull-requests", json=body, headers=headers)
+            assert answer.status_code == 401
+        assert httpx.get(f"{url}/health").json() == {"ok": True}
+    with serving(executor_app(database, github, "me/other")) as url:
+        answer = httpx.post(f"{url}/pull-requests", json=body, headers=good)
+        assert (answer.status_code, "another repository" in answer.text) == (409, True)
+    assert github.writes == []
+
+
+def test_an_executor_that_is_waking_up_is_asked_again():
+    answers = [
+        httpx.Response(502),
+        httpx.Response(200, text="<html>Starting</html>"),
+        httpx.Response(200, json={"url": "https://github.com/me/shop/pull/1"}),
+    ]
+    remote = RemoteExecutor(
+        "http://executor.test", "t", httpx.MockTransport(lambda _: answers.pop(0))
+    )
+    remote.waits_s = (0, 0, 0)
+    assert run(remote.open_pull_request("a")).endswith("/pull/1")
+
+
+def test_on_a_pc_the_executor_starts_and_stops_with_the_web_app(database):
+    with local_executor(database, "me/shop", "github-token") as remote:
+        remote.waits_s = (1,) * 20
+        with pytest.raises(PublishError, match="no such approval"):
+            run(remote.open_pull_request(str(uuid.uuid4())))
+        health = f"{remote._url}/health"
+        assert httpx.get(health).status_code == 200
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(health)
+
+
+def test_connections_that_the_database_dropped_are_replaced(database, shop, github):
+    """As after a free database has slept."""
+    with running(database, Investigator(shop), shop, github) as url, browser(url) as client:
+        incident = wait(client, start(client), "awaiting_approval")
+        with psycopg.connect(database, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename IN (%s, %s)",
+                (WEB, EXECUTOR),
+            )
+        assert decide(client, incident).status_code == 202
+        wait(client, incident["id"], "opened")
+
+
 # --- the web API ---
+
+
+def test_in_the_cloud_the_cookie_is_only_sent_over_https(database, shop, github):
+    options = {"allowed_hosts": ("127.0.0.1", "oncall.example")}
+    with running(database, Investigator(shop), shop, github, **options) as url:
+        for host, secure in (("127.0.0.1", False), ("oncall.example", True)):
+            headers = {"Host": host, "Origin": f"https://{host}"}
+            login = {"name": "sam", "password": PASSWORD}
+            answer = httpx.post(f"{url}/api/login", json=login, headers=headers)
+            assert ("Secure" in answer.headers["set-cookie"]) == secure
+        assert httpx.get(f"{url}/api/health").json() == {"ok": True}
+
+
+def test_the_stream_ends_when_the_server_has_nothing_left_to_do(database, shop, github):
+    with running(database, Investigator(shop), shop, github) as url, browser(url) as client:
+        incident = wait(client, start(client), "awaiting_approval")
+        path = f"/api/incidents/{incident['id']}/events"
+        assert "event: end" in client.get(path).text
+        decide(client, incident)
+        assert '"opened"' in client.get(path).text
 
 
 def test_everything_needs_a_session(database, shop, github):
@@ -650,7 +783,7 @@ def run(coroutine):
 def call_write_tool(database, shop, github, approval, times=1):
     async def go():
         async with open_pool(database) as pool:
-            executor = Executor(Store(pool), GitHub("test-token", github.transport))
+            executor = Executor(pool, "me/shop", GitHub("test-token", github.transport))
             async with Client(build_server(shop, executor)) as client:
                 arguments = {"approval_id": approval}
                 calls = (client.call_tool("open_pull_request", arguments) for _ in range(times))
@@ -660,7 +793,7 @@ def call_write_tool(database, shop, github, approval, times=1):
 
 
 def add_approval(database, incident_id, approval, change: Change, digest, approved=True):
-    create_database(database)
+    create_tables(database)
     with psycopg.connect(database) as conn:
         conn.execute(
             "INSERT INTO incidents (id, alert, status, created_by, change) "

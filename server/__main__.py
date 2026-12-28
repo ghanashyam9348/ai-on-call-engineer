@@ -1,56 +1,48 @@
-"""Run the web app: python -m server, then open http://localhost:8000"""
+"""Run the web app: python -m server, then open http://localhost:8000
 
-import asyncio
+Settings come from environment variables or .env; docs/CLOUD.md lists them.
+"""
+
 import os
-import re
-import sys
 from pathlib import Path
-
-import uvicorn
 
 from agent.investigate import investigate_live
 from agent.setup import load_settings
 from mcp_servers.repo import LocalRepo
 from server.api import WEB, create_app
-from server.github import GitHub
+from server.recorded import Recordings
+from server.remote import RemoteExecutor, local_executor
+from server.settings import allowed_hosts, is_on, repository_name, run_app, secret, setting
 from server.store import DEFAULT_URL
-
-PORT = 8000
-
-
-def run_app(app, port: int):
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    # psycopg cannot use Windows' default event loop.
-    loop = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    with asyncio.Runner(loop_factory=loop) as runner:
-        runner.run(server.serve())
 
 
 def main():
     load_settings()
-    repository = os.environ.get("GITHUB_REPO", "").strip()
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
-    if repository and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
-        raise SystemExit("GITHUB_REPO must look like owner/name")
-    alert_token = os.environ.get("ALERT_TOKEN", "").strip()
-    if alert_token and len(alert_token) < 24:
-        raise SystemExit("ALERT_TOKEN needs at least 24 characters")
+    repository = repository_name()
     if not WEB.is_dir():
         raise SystemExit("Build the page first: cd web; npm install; npm run build")
-    app = create_app(
-        os.environ.get("ONCALL_DATABASE_URL", DEFAULT_URL),
-        investigate_live,
-        LocalRepo(Path("var/shop")),
-        repository or "not-configured/shop",
-        GitHub(token) if token and repository else None,
-        alert_token,
-        int(os.environ.get("MAX_INVESTIGATIONS_PER_DAY", "50")),
-    )
-    print(f"Open http://localhost:{PORT}  (Ctrl+C stops it)", flush=True)
-    try:
-        run_app(app, PORT)
-    except KeyboardInterrupt:
-        pass
+    live = is_on("LIVE_SHOP", "true")
+    database = setting("ONCALL_DATABASE_URL", DEFAULT_URL)
+    token = os.environ.pop("GITHUB_TOKEN", "").strip()  # this process must not keep it
+    with local_executor(database, repository, token) as nearby:
+        url = setting("EXECUTOR_URL")
+        app = create_app(
+            database,
+            investigate_live if live else None,
+            LocalRepo(Path("var/shop")) if live else None,
+            repository or "not-configured/shop",
+            RemoteExecutor(url, secret("EXECUTOR_TOKEN")) if url else nearby,
+            secret("ALERT_TOKEN"),
+            int(setting("MAX_INVESTIGATIONS_PER_DAY", "50")),
+            allowed_hosts(),
+            Recordings(Path("recordings"), Path("var/recordings")),
+            set_up=is_on("SET_UP_DATABASE", "true"),
+        )
+        print(f"Open http://localhost:{setting('PORT', '8000')}  (Ctrl+C stops it)", flush=True)
+        try:
+            run_app(app)
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":

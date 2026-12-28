@@ -2,7 +2,8 @@
 
 python -m evals.run                        all cases once
 python -m evals.run missing-rate           some cases
-python -m evals.run --set hard             basic, hard or all
+python -m evals.run --set hard             basic, hard, check or all
+python -m evals.run --set check --need 9   what every pull request must pass
 python -m evals.run --repeat 3 --save NAME write evals/results/NAME.json
 """
 
@@ -25,7 +26,7 @@ from agent.schema import Report
 from agent.setup import load_settings
 from agent.toolbox import open_toolbox
 from evals import recording
-from evals.cases import BASIC, CASES, HARD, Case
+from evals.cases import BASIC, CASES, CHECK, HARD, Case
 from mcp_servers.library import Library, open_library
 
 RESULTS = Path(__file__).parent / "results"
@@ -175,21 +176,29 @@ def summary(scores: list[Score], problems: list[str]) -> dict:
     }
 
 
+def enough(scores: list[Score], need: int) -> bool:
+    right = sum(s.cause for s in scores)
+    if need:
+        print(f"{right} causes right, {need} needed: {'pass' if right >= need else 'FAIL'}")
+    return right >= need
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("cases", nargs="*", metavar="CASE")
-    parser.add_argument("--set", choices=("basic", "hard", "all"), default="all")
+    parser.add_argument("--set", choices=("basic", "hard", "check", "all"), default="all")
     parser.add_argument("--agent", choices=DESIGNS, default="single")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--max-cost", type=float, default=2.0, help="US dollars, for this run")
     parser.add_argument("--save", metavar="NAME")
+    parser.add_argument("--need", type=int, default=0, help="fail with fewer right causes")
     args = parser.parse_args()
     known = {c.id: c for c in CASES}
     if unknown := set(args.cases) - known.keys():
         parser.error(f"unknown case: {', '.join(unknown)}; known: {', '.join(known)}")
     load_settings()
 
-    sets = {"basic": BASIC, "hard": HARD, "all": CASES}
+    sets = {"basic": BASIC, "hard": HARD, "check": CHECK, "all": CASES}
     chosen = [known[name] for name in args.cases] or sets[args.set]
     print(f"{'':38} cause evid. deploy action detail")
     scores, problems = asyncio.run(run_all(chosen * args.repeat, args.max_cost, args.agent))
@@ -216,7 +225,7 @@ def main():
             json.dumps(saved, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n"
         )
         print(f"saved to {path}")
-    if problems:
+    if problems or not enough(scores, args.need):
         raise SystemExit(1)
 
 

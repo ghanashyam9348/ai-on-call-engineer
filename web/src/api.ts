@@ -12,6 +12,12 @@ export interface Listed {
   alert: { title: string; service: string; fired_at: string };
   status: Status;
   created_at: string;
+  recording: string | null;
+}
+
+export interface Sources {
+  live: boolean;
+  recordings: { id: string; title: string; service: string; fired_at: string }[];
 }
 
 export interface Report {

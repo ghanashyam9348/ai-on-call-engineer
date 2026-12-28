@@ -16,6 +16,8 @@ from server.changes import Change
 
 DEFAULT_URL = "postgresql://postgres@127.0.0.1:5433/oncall"
 
+BUSY = ("investigating", "opening")  # the statuses in which the server is working
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     name text PRIMARY KEY,
@@ -41,8 +43,10 @@ CREATE TABLE IF NOT EXISTS incidents (
     usage jsonb,
     change jsonb,
     note text,
-    pull_request_url text
+    pull_request_url text,
+    recording text
 );
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS recording text;
 CREATE TABLE IF NOT EXISTS decisions (
     incident_id text PRIMARY KEY REFERENCES incidents,  -- one decision per incident, ever
     approval_id uuid NOT NULL UNIQUE,
@@ -86,7 +90,11 @@ def create_database(url: str):
 async def open_pool(url: str):
     # autocommit and dict_row are what LangGraph's checkpointer needs.
     options = {"autocommit": True, "row_factory": dict_row, "prepare_threshold": 0}
-    async with AsyncConnectionPool(url, min_size=1, max_size=10, kwargs=options) as pool:
+    # Checked before use, because a database that slept has dropped its connections.
+    check = AsyncConnectionPool.check_connection
+    async with AsyncConnectionPool(
+        url, min_size=1, max_size=10, kwargs=options, check=check
+    ) as pool:
         yield pool
 
 
@@ -107,7 +115,7 @@ class Store:
         async with self.pool.connection() as conn:
             return await (await conn.execute(query, values)).fetchall()
 
-    async def create(self, alert: Alert, user: str) -> bool:
+    async def create(self, alert: Alert, user: str, recording: str | None = None) -> bool:
         """False if this incident exists already. Raises LimitReached for a new one."""
         async with self.pool.connection() as conn, conn.transaction():
             query = "SELECT 1 FROM incidents WHERE id = %s"
@@ -115,9 +123,9 @@ class Store:
                 return False
             await self._check_limit(conn)
             created = await conn.execute(
-                "INSERT INTO incidents (id, alert, status, created_by) "
-                "VALUES (%s, %s, 'investigating', %s) ON CONFLICT DO NOTHING",
-                (alert.alert_id, Jsonb(alert.model_dump(mode="json")), user),
+                "INSERT INTO incidents (id, alert, status, created_by, recording) "
+                "VALUES (%s, %s, 'investigating', %s, %s) ON CONFLICT DO NOTHING",
+                (alert.alert_id, Jsonb(alert.model_dump(mode="json")), user, recording),
             )
             if created.rowcount:
                 await _log(conn, alert.alert_id, "started", {"by": user})
@@ -143,18 +151,24 @@ class Store:
 
     async def incidents(self) -> list[dict]:
         return await self._all(
-            "SELECT id, alert, status, created_at FROM incidents ORDER BY created_at DESC LIMIT 50"
+            "SELECT id, alert, status, created_at, recording FROM incidents "
+            "ORDER BY created_at DESC LIMIT 50"
         )
 
     async def incident(self, incident_id: str) -> dict | None:
         return await self._one("SELECT * FROM incidents WHERE id = %s", incident_id)
+
+    async def is_busy(self, incident_id: str) -> bool:
+        """Whether more events will come without a person doing something."""
+        incident = await self._one("SELECT status FROM incidents WHERE id = %s", incident_id)
+        return incident["status"] in BUSY
 
     async def decision(self, incident_id: str) -> dict | None:
         return await self._one("SELECT * FROM decisions WHERE incident_id = %s", incident_id)
 
     async def unfinished(self) -> list[str]:
         rows = await self._all(
-            "SELECT id FROM incidents WHERE status IN ('investigating', 'opening') ORDER BY id"
+            "SELECT id FROM incidents WHERE status = ANY(%s) ORDER BY id", list(BUSY)
         )
         return [r["id"] for r in rows]
 
