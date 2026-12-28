@@ -9,8 +9,9 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from agent.llm import PRICES, Usage, usage_of
+from agent.loop import Budget
 from agent.schema import Report
-from agent.single import SUBMIT, Budget, investigate
+from agent.single import investigate
 from agent.toolbox import open_toolbox
 from demo_app.faultctl import FAULTS
 from demo_app.releases import CAUSES
@@ -18,6 +19,7 @@ from evals import edits, recording
 from evals.cases import CASES
 from evals.run import same_causes, score, summary
 
+SUBMIT = "submit_report"
 KNOWN = {c.id: c for c in CASES}
 REPORT = {
     "summary": "s",
@@ -66,7 +68,7 @@ def solve(model, tmp_path, case="missing-rate", budget=None):
 
 
 def look(messages):
-    now = messages[1].content.split("Current time: ")[1]
+    now = messages[1].content.split("Current time: ")[1].splitlines()[0]
     day = {"start": now[:10] + "T00:00:00Z", "end": now}
     return [
         ("search_logs", day | {"text": "KeyError", "limit": 1}),
