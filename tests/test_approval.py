@@ -365,6 +365,18 @@ def test_nothing_is_sent_if_the_code_on_github_is_different(database, shop, gith
     assert github.writes == []
 
 
+def test_a_fix_that_github_already_has_is_not_sent_again(database, shop, github):
+    """As after merging the pull request of an earlier incident with the same cause."""
+    cause = CAUSES[FAULT]
+    rates = github.files("main")
+    rates[cause.path] = rates[cause.path].replace(cause.new, cause.old)
+    with running(database, Investigator(shop), shop, github) as url, browser(url) as client:
+        incident = wait(client, start(client), "awaiting_approval")
+        decide(client, incident)
+        assert "already has this fix" in wait(client, incident["id"], "failed")["note"]
+    assert github.writes == []
+
+
 def test_without_a_token_nothing_is_sent_and_the_reason_is_shown(database, shop):
     with running(database, Investigator(shop), shop, None) as url, browser(url) as client:
         incident = wait(client, start(client), "awaiting_approval")
