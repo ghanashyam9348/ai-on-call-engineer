@@ -8,8 +8,9 @@ import re
 import psycopg
 from dotenv import load_dotenv
 
+from server.accounts import create_tables
 from server.auth import MIN_PASSWORD, hash_password
-from server.store import DEFAULT_URL, create_database
+from server.store import DEFAULT_URL
 
 
 def save_user(url: str, name: str, password: str):
@@ -17,7 +18,7 @@ def save_user(url: str, name: str, password: str):
         raise SystemExit("Use a name of small letters, digits, dots and dashes.")
     if len(password) < MIN_PASSWORD:
         raise SystemExit(f"Use at least {MIN_PASSWORD} characters.")
-    create_database(url)
+    create_tables(url)
     with psycopg.connect(url) as conn:
         conn.execute(
             "INSERT INTO users VALUES (%s, %s) "

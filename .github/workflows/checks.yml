@@ -1,0 +1,62 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: uv run pytest -q
+
+  # Needs a paid model. It always reports a result, because a skipped required check can be merged.
+  eval:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      library:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Did anything change that the agent's answers depend on?
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=$(git diff --name-only "$BASE...HEAD" -- agent mcp_servers knowledge evals \
+            pyproject.toml uv.lock .github/workflows/checks.yml ':!evals/results')
+          echo "${files:-Nothing, so the incidents are not run.}"
+          if [ -n "$files" ]; then echo "agent=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.changed.outputs.agent
+      - name: Investigate 10 recorded incidents
+        if: steps.changed.outputs.agent
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          uv sync --frozen
+          uv run python -m mcp_servers.library
+          uv run python -m evals.run --set check --need 9 --max-cost 0.60

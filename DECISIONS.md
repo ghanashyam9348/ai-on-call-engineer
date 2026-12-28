@@ -154,3 +154,19 @@
 - **Alerts are matched by their ID only.** Two IDs for the same problem start two investigations.
 - **The daily limit counts attempts, not incidents**, so retries and restarts cannot get around it.
 - **OpenAI problems are explained to people**, such as an account without credit. This came from a real case.
+
+## Stage 8
+
+- **Free services instead of Google Cloud**, which asked for a prepayment. `docs/STAGE8.md` says what is lost.
+- **The cloud shows recorded incidents.** Free services cannot share a disk, so the shop cannot run there. The
+  recordings are new ones, not eval cases, and their names say nothing.
+- **The executor is a program of its own everywhere**, also on the PC, so there is one way to test. It checks
+  the repository itself and does not trust the web app for it.
+- **Tables are created by the owner's account only** (`server/accounts.py`). On the PC the web app still does
+  it, because there is one account.
+- **An open page lets the server and the database sleep.** The stream of steps ends when nothing is left to
+  do, and a hidden tab asks for nothing. Free hours are used up otherwise.
+- **The health address does not touch the database**, because the host asks every few seconds.
+- **Each pull request is checked on 10 incidents, none held out**, because a failed check gets read and fixed.
+  9 of 10 are needed: one bad run of a model should not block work.
+- **GitHub actions are pinned to exact commits**, so a changed action cannot take the OpenAI key.

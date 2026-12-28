@@ -247,3 +247,18 @@ HARD = [
 ]
 
 CASES = BASIC + HARD
+
+# Run on every pull request. None is held out, because a failed check gets read.
+CHECK_IDS = (
+    "missing-rate",
+    "connection-leak",
+    "slow-gateway",
+    "lock-contention",
+    "false-alarm",
+    "two-faults",
+    "slow-memory-leak",
+    "hidden-in-refactor",
+    "vague-errors",
+    "sold-out",
+)
+CHECK = [c for c in CASES if c.id in CHECK_IDS]

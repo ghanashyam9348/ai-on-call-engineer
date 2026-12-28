@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Listed, type Status } from "./api";
+import { api, ApiError, type Listed, type Sources, type Status } from "./api";
 import { IncidentView } from "./IncidentView";
 
 export const STATUS: Record<Status, string> = {
@@ -75,7 +75,8 @@ function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => voi
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 5000);
+    // Not from a hidden tab: that would keep the server and its database awake for nobody.
+    const timer = setInterval(() => document.hidden || refresh(), 5000);
     const follow = () => setSelected(location.hash.slice(1));
     addEventListener("hashchange", follow);
     return () => {
@@ -102,7 +103,10 @@ function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => voi
             <a key={i.id} href={`#${i.id}`} aria-current={i.id === selected ? "page" : undefined}>
               <strong>{i.alert.title}</strong>
               <span className={`status ${i.status}`}>{STATUS[i.status]}</span>
-              <time>{new Date(i.created_at).toLocaleString()}</time>
+              <time>
+                {i.recording && `Recording ${i.recording}, `}
+                {new Date(i.created_at).toLocaleString()}
+              </time>
             </a>
           ))}
           {incidents?.length === 0 && <p className="muted">No incidents yet.</p>}
@@ -110,7 +114,12 @@ function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => voi
       </aside>
       <main>
         {selected ? (
-          <IncidentView key={selected} id={selected} onChange={refresh} />
+          <IncidentView
+            key={selected}
+            id={selected}
+            listed={incidents?.find((i) => i.id === selected)?.status}
+            onChange={refresh}
+          />
         ) : (
           <NewIncident onStarted={refresh} />
         )}
@@ -124,16 +133,30 @@ function NewIncident({ onStarted }: { onStarted: () => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [sources, setSources] = useState<Sources>();
+  const [recording, setRecording] = useState("");
+
+  useEffect(() => {
+    api<Sources>("/sources").then(
+      (found) => {
+        setSources(found);
+        if (!found.live) setRecording(found.recordings[0]?.id ?? "");
+      },
+      (e: ApiError) => setError(e.message),
+    );
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const recorded = sources?.recordings.find((r) => r.id === recording);
     setSending(true);
     try {
       const { id } = await api<{ id: string }>("/incidents", {
         request_id: requestId,
-        title: form.get("title"),
-        service: form.get("service"),
+        title: recorded?.title ?? form.get("title"),
+        service: recorded?.service ?? form.get("service"),
+        recording: recorded?.id ?? null,
       });
       onStarted();
       location.hash = id;
@@ -143,30 +166,50 @@ function NewIncident({ onStarted }: { onStarted: () => void }) {
     }
   }
 
+  if (!sources) return error ? <p role="alert" className="bad">{error}</p> : null;
   return (
     <form className="new" onSubmit={submit}>
       <h1>New investigation</h1>
       <p className="muted">
         The agent reads the shop's logs, metrics and deploys. It costs about 2 cents.
       </p>
-      <label>
-        What is wrong?
-        <input
-          name="title"
-          required
-          minLength={3}
-          maxLength={200}
-          defaultValue="Customers report failed or slow orders"
-        />
-      </label>
-      <label>
-        Service that alerted
-        <select name="service">
-          <option>orders</option>
-          <option>inventory</option>
-          <option>payments</option>
-        </select>
-      </label>
+      {sources.recordings.length > 0 && (
+        <label>
+          Incident
+          <select value={recording} onChange={(e) => setRecording(e.target.value)}>
+            {sources.live && <option value="">The shop as it runs now</option>}
+            {sources.recordings.map((r) => (
+              <option key={r.id} value={r.id}>
+                Recording {r.id}, {new Date(r.fired_at).toLocaleString()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {recording ? (
+        <p>Alert: {sources.recordings.find((r) => r.id === recording)?.title}</p>
+      ) : (
+        <>
+          <label>
+            What is wrong?
+            <input
+              name="title"
+              required
+              minLength={3}
+              maxLength={200}
+              defaultValue="Customers report failed or slow orders"
+            />
+          </label>
+          <label>
+            Service that alerted
+            <select name="service">
+              <option>orders</option>
+              <option>inventory</option>
+              <option>payments</option>
+            </select>
+          </label>
+        </>
+      )}
       {error && <p role="alert" className="bad">{error}</p>}
       <button className="primary" disabled={sending}>Investigate</button>
     </form>

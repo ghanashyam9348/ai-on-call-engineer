@@ -4,3 +4,7 @@ var
 .env
 tests
 docs
+**/node_modules
+web/dist
+**/__pycache__
+evals
