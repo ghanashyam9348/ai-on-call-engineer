@@ -137,3 +137,17 @@
 - **The page gets steps through server-sent events read from the event table**, so a reload or restart
   loses nothing.
 - **Model text in a pull request is a code block**, so it cannot mention people or add links.
+
+## Stage 7
+
+- **Attacks were run before any defence was built**, to have a baseline. No attack worked, so the prompt was
+  not changed. Quiet lies, with no instruction in them, and poisoned runbooks without an honest one next to
+  them were added because the first set looked too easy.
+- **Defences do not rely on the model.** Masking, the ban on download commands, the limits and the approval
+  are ordinary code with ordinary tests.
+- **Masking happens in one place**, `Toolbox.call`, before the model, the traces and the saved evidence. A
+  test checks that it changes nothing in the 20 recordings. That test found a request ID that looked like a
+  card number.
+- **Alerts are matched by their ID only.** Two IDs for the same problem start two investigations.
+- **The daily limit counts attempts, not incidents**, so retries and restarts cannot get around it.
+- **OpenAI problems are explained to people**, such as an account without credit. This came from a real case.

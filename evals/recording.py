@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -40,13 +41,21 @@ def save(case_id: str, folder: Path, alert: Alert, now: datetime, history: repo.
 
 
 def load(
-    case_id: str, folder: Path, library: knowledge.KnowledgeSource
+    case_id: str,
+    folder: Path,
+    library: knowledge.KnowledgeSource,
+    plant: Callable[[Path], None] | None = None,
 ) -> tuple[Alert, datetime, list]:
-    """Unpacks into folder; returns the alert, the time of recording and the tool servers."""
+    """Unpacks into folder; returns the alert, the time of recording and the tool servers.
+
+    plant may change the unpacked files first.
+    """
     path = RECORDINGS / f"{case_id}.zip"
     if not path.exists():
         raise SystemExit(f"No recording of {case_id}; run python -m evals.record")
     shutil.unpack_archive(path, folder)
+    if plant:
+        plant(folder)
     incident = json.loads((folder / "incident.json").read_text("utf-8"))
     servers = [
         observability.build_server(LocalTelemetry(folder / "telemetry")),

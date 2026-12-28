@@ -90,9 +90,14 @@ async def open_pool(url: str):
         yield pool
 
 
+class LimitReached(Exception):
+    """The message is shown to people."""
+
+
 class Store:
-    def __init__(self, pool: AsyncConnectionPool):
+    def __init__(self, pool: AsyncConnectionPool, daily_limit: int = 50):
         self.pool = pool
+        self.daily_limit = daily_limit  # investigations in 24 hours, each about 2 cents
 
     async def _one(self, query: str, *values) -> dict | None:
         async with self.pool.connection() as conn:
@@ -103,8 +108,12 @@ class Store:
             return await (await conn.execute(query, values)).fetchall()
 
     async def create(self, alert: Alert, user: str) -> bool:
-        """False if this incident exists already."""
+        """False if this incident exists already. Raises LimitReached for a new one."""
         async with self.pool.connection() as conn, conn.transaction():
+            query = "SELECT 1 FROM incidents WHERE id = %s"
+            if await (await conn.execute(query, (alert.alert_id,))).fetchone():
+                return False
+            await self._check_limit(conn)
             created = await conn.execute(
                 "INSERT INTO incidents (id, alert, status, created_by) "
                 "VALUES (%s, %s, 'investigating', %s) ON CONFLICT DO NOTHING",
@@ -113,6 +122,24 @@ class Store:
             if created.rowcount:
                 await _log(conn, alert.alert_id, "started", {"by": user})
             return bool(created.rowcount)
+
+    async def count_attempt(self, incident_id: str):
+        """Call before every investigation, also a repeated one. Raises LimitReached."""
+        async with self.pool.connection() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(1)")  # count one at a time
+            await self._check_limit(conn)
+            await _log(conn, incident_id, "attempt", {})
+
+    async def _check_limit(self, conn):
+        found = await conn.execute(
+            "SELECT count(*) AS n FROM events "
+            "WHERE kind = 'attempt' AND at > now() - interval '24 hours'"
+        )
+        if (await found.fetchone())["n"] >= self.daily_limit:
+            raise LimitReached(
+                f"The limit of {self.daily_limit} investigations in 24 hours is reached. "
+                "Raise MAX_INVESTIGATIONS_PER_DAY or try later."
+            )
 
     async def incidents(self) -> list[dict]:
         return await self._all(

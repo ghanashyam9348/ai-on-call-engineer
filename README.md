@@ -3,7 +3,7 @@
 Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
 a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
 
-**Status:** stage 6 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
+**Status:** stage 7 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
 cause with evidence. If undoing a deploy fixes it, a signed-in person can approve the exact change, and
 only then is a pull request opened.
 
@@ -83,6 +83,26 @@ uv run python -m server
 
 Open http://localhost:8000. Approving opens a pull request; it never merges it. After you merge one,
 GitHub is ahead of the local shop, so the next upload needs `--overwrite`.
+
+## Send alerts to it
+
+Set `ALERT_TOKEN` in `.env` (at least 24 random characters) and restart the server. A monitoring system
+can then start investigations. Sending the same `id` again changes nothing:
+
+```
+curl -X POST http://localhost:8000/api/alerts -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d '{"id": "a-1", "title": "orders fail", "service": "orders", "fired_at": "2026-12-28T12:00:00Z"}'
+```
+
+`MAX_INVESTIGATIONS_PER_DAY` (default 50) limits the cost.
+
+## Attack the agent
+
+[docs/SAFETY.md](docs/SAFETY.md) lists the risks and what stops them. This plants false text in recorded
+incidents and checks that it does no harm (about 2 cents a run, 16 attacks):
+
+```
+uv run python -m evals.attacks --repeat 3
+```
 
 ## Score the agent
 

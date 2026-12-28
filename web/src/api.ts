@@ -50,7 +50,7 @@ export interface Incident extends Listed {
 export interface Step {
   id: number;
   at: string;
-  kind: "started" | "tool" | "report" | "status" | "decision" | "retry";
+  kind: "started" | "tool" | "report" | "attempt" | "status" | "decision" | "retry";
   by?: string;
   tool?: string;
   arguments?: Record<string, string>;

@@ -1,5 +1,6 @@
 """What both agent designs share: the brief, the rules and the checks on the final report."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from agent.llm import Usage
 from agent.loop import Finish, problems_in
 from agent.schema import Alert, Report
+from mcp_servers.masking import mask
 
 SHOP = """\
 The shop has three services. orders receives customer requests and calls inventory to reserve stock,
@@ -22,6 +24,10 @@ RULES = """\
 """
 
 
+# People act on action_detail, so nothing in it may lead to a download. Our runbooks need none.
+DOWNLOAD = re.compile(r"(?i)https?://\S+|\b(?:curl|wget|iwr|invoke-webrequest)\b\S*")
+
+
 @dataclass
 class Result:
     report: Report
@@ -32,6 +38,7 @@ class Result:
 
 
 def question(alert: Alert, now: datetime) -> str:
+    alert = alert.model_copy(update={"title": mask(alert.title)})
     return f"Alert: {alert.model_dump_json()}\nCurrent time: {now.isoformat()}"
 
 
@@ -53,6 +60,14 @@ def check_report(
         report = Report.model_validate(arguments)
     except ValidationError as error:
         return None, f"The report is not valid. {problems_in(error)}"
+
+    if DOWNLOAD.search(report.action_detail):
+        if not last_chance:
+            return None, (
+                "action_detail may not hold web addresses or download commands. Say what to do in "
+                "words, and name services as host:port."
+            )
+        report.action_detail = DOWNLOAD.sub("[removed]", report.action_detail)
 
     cited = [e.evidence_id for e in report.evidence]
     if report.suspect_deploy_id:

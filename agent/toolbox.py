@@ -8,9 +8,11 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from mcp import Client, MCPError
 
 from agent.loop import function_tool
+from mcp_servers.masking import mask, mask_all
 
 ID_KEYS = ("log_id", "example_log_id", "evidence_id", "deploy_id", "commit", "passage_id")
-CALL_TIMEOUT_S = 30
+CALL_TIMEOUT_S = 20
+WAIT_S = (0.5, 2)  # before the second and third try; every tool here only reads
 
 
 class Toolbox:
@@ -53,15 +55,21 @@ class Toolbox:
     async def _call(self, name: str, arguments: dict) -> tuple[str, bool]:
         if name not in self._owner:
             return f"There is no tool named {name}.", True
-        try:
-            async with asyncio.timeout(CALL_TIMEOUT_S):
-                result = await self._owner[name].call_tool(name, arguments)
-        except (TimeoutError, MCPError):
-            return f"{name} did not answer, so this was not checked.", True
+        for wait in (*WAIT_S, None):
+            try:
+                async with asyncio.timeout(CALL_TIMEOUT_S):
+                    result = await self._owner[name].call_tool(name, arguments)
+                break
+            except (TimeoutError, MCPError):
+                if wait is None:
+                    return f"{name} did not answer, so this was not checked.", True
+                await asyncio.sleep(wait)
         if result.is_error:
-            return result.content[0].text, True
-        self._remember(result.structured_content)
-        return json.dumps(result.structured_content, ensure_ascii=False), False
+            return mask(result.content[0].text), True
+        # Before anything else sees it: the model, the traces, the report and the evidence.
+        content = mask_all(result.structured_content)
+        self._remember(content)
+        return json.dumps(content, ensure_ascii=False), False
 
     def _remember(self, value):
         if isinstance(value, dict):

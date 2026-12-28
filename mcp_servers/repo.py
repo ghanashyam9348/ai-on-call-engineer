@@ -12,7 +12,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
-from mcp_servers.common import READ_ONLY, UNTRUSTED, End, Service, Start, check_window
+from mcp_servers.common import READ_ONLY, UNTRUSTED, End, Service, Start, check_window, with_retries
 
 log = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ def build_server(source: RepoSource, executor: Executor | None = None) -> MCPSer
         """List deploys in a time window of up to 30 days, newest first."""
         check_window(start, end, timedelta(days=30))
         try:
-            deploys = source.deploys()
+            deploys = with_retries(source.deploys)
         except OSError as error:
             raise ToolError("Deploy history is unavailable, so this was not checked.") from error
         matches = [
@@ -136,7 +136,7 @@ def build_server(source: RepoSource, executor: Executor | None = None) -> MCPSer
     ) -> Diff:
         """Show the message and code changes of one commit. Long diffs are cut."""
         try:
-            diff = source.diff(commit)
+            diff = with_retries(lambda: source.diff(commit))
         except (OSError, subprocess.SubprocessError) as error:
             raise ToolError("The repository is unavailable, so this was not checked.") from error
         if diff is None:
