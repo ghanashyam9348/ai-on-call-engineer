@@ -3,8 +3,9 @@
 Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
 a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
 
-**Status:** stage 5 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
-cause with evidence. It cannot change anything yet.
+**Status:** stage 6 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
+cause with evidence. If undoing a deploy fixes it, a signed-in person can approve the exact change, and
+only then is a pull request opened.
 
 ## Run the demo app
 
@@ -57,6 +58,31 @@ uv run python -m agent.investigate
 
 Set `AGENT_MODEL` to `gpt-6.2-sol` (default), `gpt-6.1-terra` or `gpt-6-luna`, and `AGENT_EFFORT` to
 change how long it reasons.
+
+## Approve a fix in the browser
+
+Needs Node, the library from the section above, and in `.env`: `GITHUB_REPO` (owner/name of a private
+repository for the demo shop only) and `GITHUB_TOKEN` (fine-grained, that repository only, contents and
+pull requests read and write).
+
+Once, build the page and add yourself. It asks for a password of at least 12 characters:
+
+```
+cd web; npm install; npm run build; cd ..
+uv run python -m server.users YOUR-NAME
+```
+
+Then break the shop, send its code to GitHub, make some orders and start the server:
+
+```
+uv run python -m demo_app.faultctl on payments-missing-rate
+uv run python -m demo_app.publish
+uv run python -m demo_app.load --rps 5 --seconds 60
+uv run python -m server
+```
+
+Open http://localhost:8000. Approving opens a pull request; it never merges it. After you merge one,
+GitHub is ahead of the local shop, so the next upload needs `--overwrite`.
 
 ## Score the agent
 

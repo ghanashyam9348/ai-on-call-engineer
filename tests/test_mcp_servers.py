@@ -260,11 +260,9 @@ def test_long_diff_is_cut(history, repo_server, monkeypatch):
     assert diff["truncated"] and len(diff["diff"]) == 50
 
 
-def test_opening_pull_requests_is_disabled(history, repo_server):
+def test_agents_get_no_tool_that_writes(history, repo_server):
     assert set(tool_names(repo_server)) == {"list_deploys", "get_diff"}
     assert "Unknown tool" in error(repo_server, "open_pull_request", approval_id="x")
-    writer = repo.build_server(repo.LocalRepo(history.repo.parent), allow_writes=True)
-    assert "not available" in error(writer, "open_pull_request", approval_id="x")
 
 
 # --- knowledge ---

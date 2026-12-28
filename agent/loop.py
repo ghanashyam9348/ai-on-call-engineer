@@ -126,7 +126,7 @@ async def run_loop(
     graph.add_edge(START, "think")
     graph.add_edge("think", "act")
     graph.add_conditional_edges("act", lambda s: END if s["result"] else "think", ["think", END])
-    state = await graph.compile().ainvoke(
+    state = await graph.compile(checkpointer=False).ainvoke(
         {
             "messages": [SystemMessage(system), HumanMessage(question)],
             "steps": 0,

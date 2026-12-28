@@ -114,3 +114,26 @@
 - **Tokens and time are shared by the whole team**, so a team cannot spend more than one agent may.
 - **A third design, `single-advised`, was added as a control**, because the specialists' prompts hold
   advice the single agent never had. It did not help `gpt-6.2-sol`, so the default prompt is unchanged.
+
+## Stage 6
+
+- **Git computes the change, not the model.** The only change offered is undoing the deploy that the
+  report blames. Later edits are kept; if they touch the same lines, a person has to do it.
+- **An approval is for one digest**, a hash over the repository, branch, title, text and full file
+  contents. The browser sends back the digest it showed. It is checked at approval and before sending.
+- **The write tool takes only an approval ID** and looks up the rest itself. Agents get a server
+  without that tool.
+- **Nothing is sent if the files on GitHub are not the reviewed versions.**
+- **One decision per incident, ever**, enforced by the database. A row lock makes a repeated call
+  return the first pull request. The lock's test first passed without the lock, because the stand-in
+  GitHub could not overlap requests; it now can.
+- **Tables hold the facts, the LangGraph checkpoint only the position.** After a restart the server
+  asks both and continues. An investigation cut off by a restart starts over (about 2 cents).
+- **Run one server process.** Pull requests are safe with more, but two could repeat an investigation.
+- **Decisions and events are append-only** (database triggers). An administrator of the database could
+  still remove the triggers.
+- **Sign-in is a name and password in our own database**, with a cookie that other sites cannot use.
+  Everyone who can sign in can approve. Google sign-in fits better once this runs on GCP.
+- **The page gets steps through server-sent events read from the event table**, so a reload or restart
+  loses nothing.
+- **Model text in a pull request is a code block**, so it cannot mention people or add links.

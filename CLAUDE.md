@@ -5,7 +5,7 @@ Design: `docs/DESIGN.md`. Stages and checks: `PLAN.md`. Choices: `DECISIONS.md`.
 
 ## Stack
 Python 3.11, uv, FastAPI, Postgres (psycopg 3), OpenTelemetry. MCP Python SDK v2. LangGraph, OpenAI,
-LangSmith, pgvector. Later: React, Terraform on GCP.
+LangSmith, pgvector, React (Vite, TypeScript). Later: Terraform on GCP.
 
 ## Commands
 - `uv sync` - install
@@ -20,6 +20,10 @@ LangSmith, pgvector. Later: React, Terraform on GCP.
 - `uv run python -m evals.record [CASE ...]` - record incidents again
 - `docker compose up -d --wait knowledge-db && uv run python -m mcp_servers.library` - start and load the library
 - `uv run python -m evals.retrieval [--save]` - score library search (paid, under a cent)
+- `cd web && npm run build` - check and build the page (`npm run dev` while editing it)
+- `uv run python -m server.users NAME` - add a person who may sign in
+- `uv run python -m server` - the web app on http://localhost:8000 (investigations are paid)
+- `uv run python -m demo_app.publish [--overwrite]` - send the shop's code to GitHub; ask the user first
 - `uv run pytest` - tests (starts real services and Postgres)
 - `uv run ruff check . && uv run ruff format --check .` - lint
 
@@ -30,6 +34,8 @@ LangSmith, pgvector. Later: React, Terraform on GCP.
 - Record design choices in `DECISIONS.md`.
 - Telemetry must never reveal the answer: no fault names or "injected" wording in logs or metrics.
 - Agents must never see `demo_app/faultctl.py`, `demo_app/releases.py`, `docs/FAULTS.md` or `evals/cases.py`.
+- Only `server/executor.py` may write to GitHub, and only with an approval ID. Never give an agent the
+  write tool, or let the page or the model supply the change after it was approved.
 - Never copy eval answers into `knowledge/`, or reword `evals/questions.py` to raise a score.
 - Never tune prompts or tools on cases marked `held_out`.
 - Check current docs before using LangGraph, LangSmith or MCP APIs.

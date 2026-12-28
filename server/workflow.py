@@ -1,0 +1,155 @@
+"""The life of an incident: investigate, propose, wait for a person, open the pull request.
+
+The graph is saved in Postgres after every step, so a restart continues where it stopped. The tables
+hold the facts; the graph holds only the position.
+"""
+
+import asyncio
+import logging
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from typing import TypedDict
+
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from mcp import Client
+
+from agent.reporting import Result
+from agent.schema import Alert, Report
+from mcp_servers import repo
+from mcp_servers.repo import PublishError
+from server.changes import CannotPropose, propose
+from server.executor import Executor
+from server.store import Store
+
+log = logging.getLogger(__name__)
+
+OnCall = Callable[[str, dict, bool], Awaitable[None]]
+Investigate = Callable[[Alert, OnCall], Awaitable[tuple[Result, dict]]]
+
+
+class Position(TypedDict):
+    incident_id: str
+
+
+class Workflow:
+    def __init__(
+        self,
+        store: Store,
+        investigate: Investigate,
+        shop: repo.LocalRepo,
+        executor: Executor,
+        repository: str,
+    ):
+        self.store = store
+        self.investigate = investigate
+        self.shop = shop
+        self.repository = repository
+        self.writer = repo.build_server(shop, executor=executor)
+        self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._tasks: set[asyncio.Task] = set()
+
+        graph = StateGraph(Position)
+        graph.add_node("investigate", self._investigate)
+        graph.add_node("propose", self._propose)
+        graph.add_node("approval", self._approval)
+        graph.add_node("publish", self._publish)
+        graph.add_edge(START, "investigate")
+        graph.add_edge("investigate", "propose")
+        graph.add_conditional_edges("propose", self._has_change, ["approval", END])
+        graph.add_conditional_edges("approval", self._is_approved, ["publish", END])
+        graph.add_edge("publish", END)
+        self.saver = AsyncPostgresSaver(store.pool)
+        self.graph = graph.compile(checkpointer=self.saver)
+
+    async def start(self):
+        """Continue what an earlier process left unfinished."""
+        await self.saver.setup()
+        for incident_id in await self.store.unfinished():
+            self.advance(incident_id)
+
+    async def stop(self):
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    def advance(self, incident_id: str):
+        """Move an incident as far as it can go, in the background. Safe to repeat."""
+        task = asyncio.create_task(self._advance(incident_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _advance(self, incident_id: str):
+        config = {"configurable": {"thread_id": incident_id}, "run_name": "incident"}
+        async with self._locks[incident_id]:
+            try:
+                state = await self.graph.aget_state(config)
+                if not state.values:
+                    await self.graph.ainvoke({"incident_id": incident_id}, config)
+                elif state.interrupts:
+                    if await self.store.decision(incident_id):
+                        await self.graph.ainvoke(Command(resume=True), config)
+                elif state.next:
+                    await self.graph.ainvoke(None, config)
+            except PublishError as error:
+                await self.store.set_status(incident_id, "failed", str(error))
+            except Exception:
+                log.exception("incident %s stopped", incident_id)
+                note = "Something went wrong. The server's log has the details."
+                await self.store.set_status(incident_id, "failed", note)
+
+    async def _investigate(self, state: Position):
+        incident_id = state["incident_id"]
+        incident = await self.store.incident(incident_id)
+
+        async def on_call(tool: str, arguments: dict, failed: bool):
+            shown = {k: str(v)[:200] for k, v in arguments.items()}
+            data = {"tool": tool, "arguments": shown, "failed": failed}
+            await self.store.log(incident_id, "tool", data)
+
+        result, usage = await self.investigate(Alert(**incident["alert"]), on_call)
+        report = result.report.model_dump(mode="json")
+        cited = {e.evidence_id for e in result.report.evidence}
+        evidence = {i: text[:4000] for i, text in result.evidence.items() if i in cited}
+        await self.store.save_report(incident_id, report, evidence, usage)
+        return {}
+
+    async def _propose(self, state: Position):
+        incident_id = state["incident_id"]
+        incident = await self.store.incident(incident_id)
+        report = Report(**incident["report"])
+        try:
+            change = await asyncio.to_thread(
+                propose, report, self.shop, incident_id, self.repository
+            )
+        except CannotPropose as reason:
+            await self.store.set_status(incident_id, "closed", str(reason))
+        else:
+            await self.store.set_status(incident_id, "awaiting_approval", change=change)
+        return {}
+
+    async def _has_change(self, state: Position) -> str:
+        incident = await self.store.incident(state["incident_id"])
+        return "approval" if incident["change"] else END
+
+    async def _approval(self, state: Position):
+        # The resume value is ignored on purpose: only the table says what was decided, and by whom.
+        if not await self.store.decision(state["incident_id"]):
+            interrupt("waiting for approval")
+        return {}
+
+    async def _is_approved(self, state: Position) -> str:
+        decision = await self.store.decision(state["incident_id"])
+        return "publish" if decision and decision["approved"] else END
+
+    async def _publish(self, state: Position):
+        decision = await self.store.decision(state["incident_id"])
+        arguments = {"approval_id": str(decision["approval_id"])}
+        async with Client(self.writer) as client:
+            result = await client.call_tool("open_pull_request", arguments)
+        if result.is_error:
+            text = result.content[0].text
+            raise PublishError(text.removeprefix("Error executing tool open_pull_request: "))
+        await self.store.set_status(state["incident_id"], "opened")
+        return {}
