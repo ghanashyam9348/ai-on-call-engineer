@@ -20,6 +20,7 @@ LangSmith, pgvector, React (Vite, TypeScript). GitHub Actions, Render and Neon (
 - `uv run python -m evals.compare NAME NAME` - put saved results side by side
 - `uv run python -m evals.record [CASE ...]` - record incidents again
 - `uv run python -m evals.record_demo` - record the incidents of the cloud version again
+- `uv run python -m cloud.setup staging|production` - prepare a cloud database (needs `var/cloud/input.env`)
 - `docker build -f Dockerfile.app -t oncall-app .` - the image for the cloud
 - `docker compose up -d --wait knowledge-db && uv run python -m mcp_servers.library` - start and load the library
 - `uv run python -m evals.retrieval [--save]` - score library search (paid, under a cent)

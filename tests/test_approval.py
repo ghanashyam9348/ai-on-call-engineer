@@ -517,7 +517,7 @@ def test_the_executor_needs_its_token_and_a_change_for_its_repository(database, 
         for headers in ({}, {"Authorization": "Bearer wrong"}):
             answer = httpx.post(f"{url}/pull-requests", json=body, headers=headers)
             assert answer.status_code == 401
-        assert httpx.get(f"{url}/health").json() == {"ok": True}
+        assert httpx.get(f"{url}/health").json()["ok"]
     with serving(executor_app(database, github, "me/other")) as url:
         answer = httpx.post(f"{url}/pull-requests", json=body, headers=good)
         assert (answer.status_code, "another repository" in answer.text) == (409, True)
@@ -572,7 +572,7 @@ def test_in_the_cloud_the_cookie_is_only_sent_over_https(database, shop, github)
             login = {"name": "sam", "password": PASSWORD}
             answer = httpx.post(f"{url}/api/login", json=login, headers=headers)
             assert ("Secure" in answer.headers["set-cookie"]) == secure
-        assert httpx.get(f"{url}/api/health").json() == {"ok": True}
+        assert httpx.get(f"{url}/api/health").json()["ok"]
 
 
 def test_the_stream_ends_when_the_server_has_nothing_left_to_do(database, shop, github):

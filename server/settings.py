@@ -20,6 +20,11 @@ def run_app(app):
         runner.run(uvicorn.Server(config).serve())
 
 
+def health() -> dict:
+    """The version tells a deployment when the new one answers."""
+    return {"ok": True, "version": setting("VERSION", "unknown")}
+
+
 def setting(name: str, default: str = "") -> str:
     return os.environ.get(name, "").strip() or default
 
