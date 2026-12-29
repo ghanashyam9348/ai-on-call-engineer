@@ -34,13 +34,15 @@ jobs:
           docker build -f Dockerfile.app --build-arg VERSION="$GITHUB_SHA" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             -t "$IMAGE:staging" .
-          docker push -q "$IMAGE:staging"
+          # GitHub's store sometimes refuses an upload for a moment.
+          push() { for wait in 10 30 60; do docker push -q "$1" && return; sleep $wait; done; docker push -q "$1"; }
+          push "$IMAGE:staging"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:staging")
           echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
           # Render needs an image before it can create the production services.
           if ! docker manifest inspect "$IMAGE:production" > /dev/null 2>&1; then
             docker tag "$IMAGE:staging" "$IMAGE:production"
-            docker push -q "$IMAGE:production"
+            push "$IMAGE:production"
           fi
 
   staging:

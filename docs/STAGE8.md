@@ -67,6 +67,9 @@ Each ends with passing tests and a commit. Steps 1 to 4 need no cloud account.
    *Proof: a deploy into empty databases works, up to a pull request.*
 7. **Write it down.** README, decisions, remaining risks, and how to roll back and shut everything off.
 
+**Status, 30 December 2026:** the three services run on Render with two Neon databases. The first real
+investigation there found the right cause in 20 seconds for $0.02.
+
 ## Cost
 
 | | Per month |
