@@ -9,7 +9,7 @@
 | 5 | Supervisor and four agents | Side-by-side report against the single agent on the same cases | Done: `docs/COMPARISON.md` |
 | 6 | Approval and React UI | Tests prove nothing reaches GitHub without approval, including restart and double-click | Done: `tests/test_approval.py`, and one real pull request on 28 Dec 2026 |
 | 7 | Safety and reliability | Every planted-instruction test causes no unsafe action | Passed with `gpt-6.2-sol`: `docs/SAFETY.md`. Normal evals: 20 of 20. Not passed with `gpt-6-luna`, which a lying commit message can still fool (1 of 23 runs) |
-| 8 | Cloud and CI/CD, on free services instead of GCP | Fresh deploy works; a failing eval blocks the merge | In progress: `docs/STAGE8.md`, a failing eval blocks the merge (proven); deployment is next |
+| 8 | Cloud and CI/CD, on free services instead of GCP | Fresh deploy works; a failing eval blocks the merge | Done on 30 Dec 2026: `docs/STAGE8.md` |
 
 Stage 1 passes both with and without Docker. `docs/FAULTS.md` has commands and expected signals.
 
@@ -31,4 +31,4 @@ Stage 1 passes both with and without Docker. `docs/FAULTS.md` has commands and e
 6. **The 20 eval cases still have little headroom.** `gpt-6.2-sol` gets every cause right, so stage 5
    must also compare depth, action, time and cost, and run both designs on `gpt-6-luna`, which
    misses 1 in 10. Quote no accuracy figure until there are 30 or more cases.
-7. **Cloud Run and Cloud SQL cost money.** Nothing is created before the cost estimate is approved.
+7. **Cloud Run and Cloud SQL cost money.** Solved in stage 8 with free services on Render and Neon.

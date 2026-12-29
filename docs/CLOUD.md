@@ -42,5 +42,25 @@ Render sets `PORT` and `RENDER_EXTERNAL_HOSTNAME`. `ALLOWED_HOSTS` adds other na
 - **Deploy:** merge a pull request. Staging is tested by itself; production waits for your approval.
 - **Tables or runbooks changed:** run `cloud.setup` for both before you merge. GitHub does not have the
   owner's database account.
-- **Go back:** in Render, the service's Events, "Rollback" on an earlier version.
-- **Stop everything:** suspend the three services in Render, and disable the cloud's key at OpenAI.
+- **Show the demo again:** after its pull request is merged, the shop has the fix. Put the faults back with
+  `uv run python -m demo_app.publish --recorded --overwrite`. This replaces `main` in the shop's repository.
+
+## If something is wrong
+
+- **Staging is red:** production has not changed. Read the failed step in GitHub, fix it in a new pull request.
+- **The live app is bad:** in Render, open the service, then Events, and "Rollback" on an earlier version.
+  Do it for `oncall` and `oncall-executor`. Then undo the pull request in GitHub, or the next merge brings
+  the fault back. *This has not been rehearsed.*
+- **A key has leaked:** make a new one where it came from (OpenAI, GitHub, Neon), put it into Render's
+  settings, and delete the old one. For a database account, delete `var/cloud/NAME-passwords.json`, run
+  `cloud.setup` again and copy the new values into Render.
+- **Stop pull requests at once:** suspend `oncall-executor`. Investigations still work.
+- **Stop spending at once:** delete the key `oncall-cloud` at OpenAI.
+
+## Switching everything off
+
+1. In GitHub, set the variable `CLOUD_READY` to `false`, so that a merge deploys nothing.
+2. In Render, delete the Blueprint, then the three services. Suspending them is enough for a pause.
+3. In Neon, delete both projects. **This deletes the approvals and the history for good.**
+4. Delete the key `oncall-cloud` at OpenAI, and the executor's token at GitHub.
+5. Delete `var/cloud/` on the PC. It holds the owner's database accounts.
