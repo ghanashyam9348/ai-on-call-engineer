@@ -76,12 +76,16 @@ class Conflict(Exception):
     """The request does not fit the state of the incident. The message is shown to people."""
 
 
-def create_database(url: str):
-    """Create the database if it is missing, then its tables."""
+def ensure_database(url: str):
     name = conninfo_to_dict(url)["dbname"]
     with psycopg.connect(make_conninfo(url, dbname="postgres"), autocommit=True) as conn:
         if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+
+
+def create_database(url: str):
+    """Create the database if it is missing, then its tables."""
+    ensure_database(url)
     with psycopg.connect(url) as conn:
         conn.execute(SCHEMA)
 

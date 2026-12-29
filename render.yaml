@@ -1,0 +1,49 @@
+# Three free services on Render, all from one image. docs/CLOUD.md explains the settings.
+# Render asks for the values marked "sync: false" once, when the services are created.
+services:
+  - type: web
+    name: oncall-staging
+    runtime: image
+    image: { url: ghcr.io/ghanashyam9348/ai-on-call-engineer:staging }
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - { key: ONCALL_DATABASE_URL, sync: false }
+      - { key: KNOWLEDGE_DATABASE_URL, sync: false }
+      - { key: OPENAI_API_KEY, sync: false }
+      - { key: GITHUB_REPO, value: ghanashyam9348/oncall-demo-shop }
+      - { key: MAX_INVESTIGATIONS_PER_DAY, value: "10" }
+      # No executor, so staging can never write to GitHub.
+
+  - type: web
+    name: oncall
+    runtime: image
+    image: { url: ghcr.io/ghanashyam9348/ai-on-call-engineer:production }
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - { key: ONCALL_DATABASE_URL, sync: false }
+      - { key: KNOWLEDGE_DATABASE_URL, sync: false }
+      - { key: OPENAI_API_KEY, sync: false }
+      - { key: GITHUB_REPO, value: ghanashyam9348/oncall-demo-shop }
+      - { key: MAX_INVESTIGATIONS_PER_DAY, value: "10" }
+      - key: EXECUTOR_URL
+        fromService: { type: web, name: oncall-executor, envVarKey: RENDER_EXTERNAL_URL }
+      - key: EXECUTOR_TOKEN
+        fromService: { type: web, name: oncall-executor, envVarKey: EXECUTOR_TOKEN }
+
+  - type: web
+    name: oncall-executor
+    runtime: image
+    image: { url: ghcr.io/ghanashyam9348/ai-on-call-engineer:production }
+    dockerCommand: python -m server.executor
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - { key: ONCALL_DATABASE_URL, sync: false }
+      - { key: GITHUB_TOKEN, sync: false }
+      - { key: GITHUB_REPO, value: ghanashyam9348/oncall-demo-shop }
+      - { key: EXECUTOR_TOKEN, generateValue: true }

@@ -1,0 +1,100 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy # one at a time, in order
+
+env:
+  IMAGE: ghcr.io/ghanashyam9348/ai-on-call-engineer
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sign in to the image store
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build one image, for staging and production
+        id: push
+        run: |
+          docker build -f Dockerfile.app --build-arg VERSION="$GITHUB_SHA" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:staging" .
+          docker push -q "$IMAGE:staging"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:staging")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+          # Render needs an image before it can create the production services.
+          if ! docker manifest inspect "$IMAGE:production" > /dev/null 2>&1; then
+            docker tag "$IMAGE:staging" "$IMAGE:production"
+            docker push -q "$IMAGE:production"
+          fi
+
+  staging:
+    needs: image
+    if: vars.CLOUD_READY == 'true' # set once the services exist
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: { name: staging, url: "${{ vars.STAGING_URL }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --frozen --no-dev
+      - name: Deploy
+        env:
+          HOOK: ${{ secrets.DEPLOY_HOOK }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: curl -fsS "$HOOK&imgURL=$(printf %s "$IMAGE@$DIGEST" | jq -sRr @uri)" > /dev/null
+      - name: Try it, with one real investigation
+        env:
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          URL: ${{ vars.STAGING_URL }}
+        run: uv run --no-sync python -m cloud.smoke staging "$URL" "$GITHUB_SHA"
+
+  production: # waits for approval: see the environment's settings
+    needs: [image, staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    environment: { name: production, url: "${{ vars.PRODUCTION_URL }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --frozen --no-dev
+      - name: Mark the image that was tested as the production one
+        env:
+          TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:production" "$IMAGE@$DIGEST"
+      - name: Deploy the executor, then the web app
+        env:
+          EXECUTOR_HOOK: ${{ secrets.EXECUTOR_DEPLOY_HOOK }}
+          WEB_HOOK: ${{ secrets.DEPLOY_HOOK }}
+          EXECUTOR_URL: ${{ vars.EXECUTOR_URL }}
+          WEB_URL: ${{ vars.PRODUCTION_URL }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          image=$(printf %s "$IMAGE@$DIGEST" | jq -sRr @uri)
+          curl -fsS "$EXECUTOR_HOOK&imgURL=$image" > /dev/null
+          uv run --no-sync python -m cloud.smoke executor "$EXECUTOR_URL" "$GITHUB_SHA"
+          curl -fsS "$WEB_HOOK&imgURL=$image" > /dev/null
+          uv run --no-sync python -m cloud.smoke production "$WEB_URL" "$GITHUB_SHA"

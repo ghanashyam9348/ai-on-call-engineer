@@ -170,3 +170,6 @@
 - **Each pull request is checked on 10 incidents, none held out**, because a failed check gets read and fixed.
   9 of 10 are needed: one bad run of a model should not block work.
 - **GitHub actions are pinned to exact commits**, so a changed action cannot take the OpenAI key.
+- **GitHub does not get the owner's database account.** Tables and runbooks are updated from the PC, so a
+  stolen workflow cannot remove the audit log. The price is a step that a person can forget.
+- **Production gets the exact image that was tested on staging**, by its digest, after a person approves.
