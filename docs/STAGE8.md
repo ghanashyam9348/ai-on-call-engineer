@@ -1,6 +1,6 @@
 # Stage 8 plan: cloud and CI/CD
 
-Approved on 28 December 2026: public repository, email address hidden. Steps 1 to 5 are done.
+Approved on 28 December 2026: public repository, email address hidden. All steps are done.
 
 **Done means:** a fresh deploy works, and a failing eval blocks the merge.
 
@@ -67,8 +67,16 @@ Each ends with passing tests and a commit. Steps 1 to 4 need no cloud account.
    *Proof: a deploy into empty databases works, up to a pull request.*
 7. **Write it down.** README, decisions, remaining risks, and how to roll back and shut everything off.
 
-**Status, 30 December 2026:** the three services run on Render with two Neon databases. The first real
-investigation there found the right cause in 20 seconds for $0.02.
+## Result, 30 December 2026
+
+| Check | What happened |
+| --- | --- |
+| A failing eval blocks the merge | Pull request 1: 0 of 10 causes right, the merge button was grey |
+| A fresh deploy works | Empty Neon databases, set up by `cloud.setup`; three services created from `render.yaml` |
+| A merge deploys by itself | Pull request 3: staging passed with a real investigation, production got the same image after approval |
+| Up to a pull request | In the live app, recording amber: right cause in 22.5 seconds for $0.02. The file in the pull request was, byte for byte, the approved one |
+
+One fault on the way: GitHub's image store refused the first upload for a moment. The upload is now retried.
 
 ## Cost
 
@@ -87,7 +95,7 @@ can cost about $6 a month at the very most. Without a card, Render stops at its 
 
 1. **The repository must be public.** On GitHub's free plan, blocked merges and approval before production
    work only in public repositories. GitHub Pro would allow blocked merges in a private one, but not the
-   approval. No key was found in the history. The commits do show your email address.
+   approval. No key was found in the history. The email address in the commits was replaced before the first upload.
 2. **Strangers can reach the sign-in page.** Only people you add can start an investigation, and there is a
    daily limit. Someone could still lock a known name out for 15 minutes with wrong passwords.
 3. **Outside pull requests** get no secrets, so they cannot spend your credit, and their check fails.

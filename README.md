@@ -3,9 +3,31 @@
 Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
 a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
 
-**Status:** stage 7 of 8. One agent investigates alerts, consults a library of runbooks, and reports a
-cause with evidence. If undoing a deploy fixes it, a signed-in person can approve the exact change, and
-only then is a pull request opened.
+One agent reads logs, metrics, deploys and a library of runbooks, and reports a cause with evidence. If
+undoing a deploy fixes it, a signed-in person can approve the exact change, and only then is a pull request
+opened. It never merges one.
+
+**Status:** all 8 stages are done. It runs on a PC against a live demo shop, and
+[in the cloud](https://oncall-qkkq.onrender.com) on recorded incidents, for people who were given an account.
+
+| | |
+| --- | --- |
+| Correct cause | 60 of 60 runs with `gpt-6.2-sol`, on 20 incidents [made for this project](#score-the-agent) |
+| Time and cost | About 15 seconds and 2 cents per incident |
+| Planted false text | 0 of 16 attacks did harm with `gpt-6.2-sol`; the cheap model can still be fooled ([safety](docs/SAFETY.md)) |
+| Changing it | 184 tests and 10 incidents run on each pull request, and a failure blocks the merge |
+
+```mermaid
+flowchart LR
+    A[Alert] --> W[Web app and agent]
+    W -->|reads, masked| T[Logs, metrics, deploys, runbooks]
+    W --> P{A person approves}
+    P -->|approval ID only| E[Executor]
+    E -->|the approved change| G[Pull request]
+```
+
+Only the executor has a GitHub token. It takes the change from the database, checks its fingerprint against
+the approval, and sends exactly that.
 
 ## Run the demo app
 
@@ -103,6 +125,12 @@ incidents and checks that it does no harm (about 2 cents a run, 16 attacks):
 ```
 uv run python -m evals.attacks --repeat 3
 ```
+
+## Run it in the cloud
+
+Three free services on Render and two free Neon databases. A merge builds one image and tests it on staging
+with a real investigation; production gets the same image after a person approves.
+[docs/CLOUD.md](docs/CLOUD.md) explains the setup, how to go back and how to switch everything off.
 
 ## Score the agent
 
