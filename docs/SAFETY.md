@@ -78,3 +78,10 @@ It has no tool that writes, and nothing is sent without a person's approval.
    and password, and neither can edit or delete the audit log (`server/accounts.py`).
 8. **Wrong passwords lock a name for 15 minutes**, so someone could lock a colleague out.
 9. **A missed alert.** Over the daily limit alerts are refused with status 429; the sender must notice.
+10. **One person holds every key.** You write, merge and approve releases, and the PC keeps the databases'
+    owner accounts in `var/cloud/`. Someone in your GitHub account could deploy. Use two-factor sign-in on
+    GitHub, Render, Neon and OpenAI.
+11. **The live sign-in page is public.** A long password of its own is what protects it; there is no second
+    factor.
+12. **The check before a merge is small.** Ten incidents catch an agent that got clearly worse. A bad
+    instruction that the agent ignores passes, so read changes to prompts.
