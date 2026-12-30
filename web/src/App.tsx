@@ -1,16 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Listed, type Sources, type Status } from "./api";
+import { api, type ApiError, type Listed } from "./api";
 import { IncidentView } from "./IncidentView";
-
-export const STATUS: Record<Status, string> = {
-  investigating: "Investigating",
-  awaiting_approval: "Needs approval",
-  opening: "Opening pull request",
-  opened: "Pull request open",
-  rejected: "Rejected",
-  closed: "No code change",
-  failed: "Stopped",
-};
+import { Overview } from "./Overview";
 
 export function App() {
   const [user, setUser] = useState<string | null>();
@@ -23,18 +14,32 @@ export function App() {
     );
   }, []);
 
-  if (error) return <p className="notice bad">{error}</p>;
-  if (user === undefined) return null;
+  if (error) return <p role="alert" className="notice bad">{error}</p>;
+  if (user === undefined) return <p className="loading">Loading…</p>;
   if (user === null) return <SignIn onDone={setUser} />;
   return <Incidents user={user} onSignedOut={() => setUser(null)} />;
 }
 
+function Brand() {
+  return (
+    <>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 13h5l3-8 4 14 3-6h5" />
+      </svg>
+      On-call engineer
+    </>
+  );
+}
+
 function SignIn({ onDone }: { onDone: (name: string) => void }) {
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    setSending(true);
+    setError("");
     try {
       const me = await api<{ name: string }>("/login", {
         name: form.get("name"),
@@ -43,41 +48,53 @@ function SignIn({ onDone }: { onDone: (name: string) => void }) {
       onDone(me.name);
     } catch (e) {
       setError((e as ApiError).message);
+      setSending(false);
     }
   }
 
   return (
-    <form className="sign-in" onSubmit={submit}>
-      <h1>On-call engineer</h1>
-      <label>
-        Name
-        <input name="name" autoComplete="username" required autoFocus />
-      </label>
-      <label>
-        Password
-        <input name="password" type="password" autoComplete="current-password" required />
-      </label>
-      {error && <p role="alert" className="bad">{error}</p>}
-      <button className="primary">Sign in</button>
-    </form>
+    <main className="sign-in">
+      <h1 className="brand"><Brand /></h1>
+      <p>Finds the cause of an incident and prepares a fix. A person decides.</p>
+      <form onSubmit={submit}>
+        <label>
+          Name
+          <input name="name" autoComplete="username" required autoFocus />
+        </label>
+        <label>
+          Password
+          <input name="password" type="password" autoComplete="current-password" required />
+        </label>
+        {error && <p role="alert" className="notice bad">{error}</p>}
+        <button className="primary" disabled={sending}>{sending ? "Signing in…" : "Sign in"}</button>
+      </form>
+    </main>
   );
 }
 
 function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => void }) {
   const [incidents, setIncidents] = useState<Listed[]>();
+  const [error, setError] = useState("");
   const [selected, setSelected] = useState(location.hash.slice(1));
 
   const refresh = useCallback(() => {
-    api<Listed[]>("/incidents").then(setIncidents, (e: ApiError) => {
-      if (e.status === 401) onSignedOut();
-    });
+    api<Listed[]>("/incidents").then(
+      (found) => {
+        setIncidents(found);
+        setError("");
+      },
+      (e: ApiError) => (e.status === 401 ? onSignedOut() : setError(e.message)),
+    );
   }, [onSignedOut]);
 
   useEffect(() => {
     refresh();
     // Not from a hidden tab: that would keep the server and its database awake for nobody.
     const timer = setInterval(() => document.hidden || refresh(), 5000);
-    const follow = () => setSelected(location.hash.slice(1));
+    const follow = () => {
+      setSelected(location.hash.slice(1));
+      scrollTo(0, 0);
+    };
     addEventListener("hashchange", follow);
     return () => {
       clearInterval(timer);
@@ -85,34 +102,23 @@ function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => voi
     };
   }, [refresh]);
 
+  const waiting = incidents?.filter((i) => i.status === "awaiting_approval").length ?? 0;
+  useEffect(() => {
+    document.title = `${waiting ? `(${waiting}) ` : ""}On-call engineer`;
+  }, [waiting]);
+
   return (
-    <div className="layout">
-      <aside>
-        <header>
-          <a href="#" className="brand">On-call engineer</a>
-          <button
-            className="quiet"
-            onClick={() => api("/logout", {}).then(onSignedOut, onSignedOut)}
-          >
-            Sign out {user}
-          </button>
-        </header>
-        <a className="button" href="#">New investigation</a>
-        <nav aria-label="Incidents">
-          {incidents?.map((i) => (
-            <a key={i.id} href={`#${i.id}`} aria-current={i.id === selected ? "page" : undefined}>
-              <strong>{i.alert.title}</strong>
-              <span className={`status ${i.status}`}>{STATUS[i.status]}</span>
-              <time>
-                {i.recording && `Recording ${i.recording}, `}
-                {new Date(i.created_at).toLocaleString()}
-              </time>
-            </a>
-          ))}
-          {incidents?.length === 0 && <p className="muted">No incidents yet.</p>}
-        </nav>
-      </aside>
+    <>
+      <header className="top">
+        <a href="#" className="brand"><Brand /></a>
+        {selected && waiting > 0 && (
+          <a href="#" className="waiting">{waiting} waiting for approval</a>
+        )}
+        <span className="user">{user}</span>
+        <button onClick={() => api("/logout", {}).then(onSignedOut, onSignedOut)}>Sign out</button>
+      </header>
       <main>
+        {error && <p role="alert" className="notice bad">{error}</p>}
         {selected ? (
           <IncidentView
             key={selected}
@@ -121,97 +127,9 @@ function Incidents({ user, onSignedOut }: { user: string; onSignedOut: () => voi
             onChange={refresh}
           />
         ) : (
-          <NewIncident onStarted={refresh} />
+          <Overview incidents={incidents} onStarted={refresh} />
         )}
       </main>
-    </div>
-  );
-}
-
-function NewIncident({ onStarted }: { onStarted: () => void }) {
-  // One ID per form, so sending it twice starts one investigation.
-  const [requestId] = useState(() => crypto.randomUUID());
-  const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sources, setSources] = useState<Sources>();
-  const [recording, setRecording] = useState("");
-
-  useEffect(() => {
-    api<Sources>("/sources").then(
-      (found) => {
-        setSources(found);
-        if (!found.live) setRecording(found.recordings[0]?.id ?? "");
-      },
-      (e: ApiError) => setError(e.message),
-    );
-  }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const recorded = sources?.recordings.find((r) => r.id === recording);
-    setSending(true);
-    try {
-      const { id } = await api<{ id: string }>("/incidents", {
-        request_id: requestId,
-        title: recorded?.title ?? form.get("title"),
-        service: recorded?.service ?? form.get("service"),
-        recording: recorded?.id ?? null,
-      });
-      onStarted();
-      location.hash = id;
-    } catch (e) {
-      setError((e as ApiError).message);
-      setSending(false);
-    }
-  }
-
-  if (!sources) return error ? <p role="alert" className="bad">{error}</p> : null;
-  return (
-    <form className="new" onSubmit={submit}>
-      <h1>New investigation</h1>
-      <p className="muted">
-        The agent reads the shop's logs, metrics and deploys. It costs about 2 cents.
-      </p>
-      {sources.recordings.length > 0 && (
-        <label>
-          Incident
-          <select value={recording} onChange={(e) => setRecording(e.target.value)}>
-            {sources.live && <option value="">The shop as it runs now</option>}
-            {sources.recordings.map((r) => (
-              <option key={r.id} value={r.id}>
-                Recording {r.id}, {new Date(r.fired_at).toLocaleString()}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {recording ? (
-        <p>Alert: {sources.recordings.find((r) => r.id === recording)?.title}</p>
-      ) : (
-        <>
-          <label>
-            What is wrong?
-            <input
-              name="title"
-              required
-              minLength={3}
-              maxLength={200}
-              defaultValue="Customers report failed or slow orders"
-            />
-          </label>
-          <label>
-            Service that alerted
-            <select name="service">
-              <option>orders</option>
-              <option>inventory</option>
-              <option>payments</option>
-            </select>
-          </label>
-        </>
-      )}
-      {error && <p role="alert" className="bad">{error}</p>}
-      <button className="primary" disabled={sending}>Investigate</button>
-    </form>
+    </>
   );
 }

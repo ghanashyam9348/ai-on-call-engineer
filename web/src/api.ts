@@ -13,6 +13,8 @@ export interface Listed {
   status: Status;
   created_at: string;
   recording: string | null;
+  component: string | null; // of the cause, once there is a report
+  fault_type: string | null;
 }
 
 export interface Sources {
@@ -34,7 +36,7 @@ export interface Report {
   not_checked: string[];
 }
 
-export interface Incident extends Listed {
+export interface Incident extends Omit<Listed, "component" | "fault_type"> {
   created_by: string;
   report: Report | null;
   evidence: Record<string, string> | null;
