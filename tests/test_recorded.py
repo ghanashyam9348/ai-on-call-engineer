@@ -111,6 +111,12 @@ def test_a_recording_can_go_all_the_way_to_a_pull_request(
         answer = client.post("/api/incidents", json=body | {"recording": "cedar"})
         incident = wait(client, answer.json()["id"], "awaiting_approval")
         assert incident["alert"]["service"] == "orders"
+        [listed] = [i for i in client.get("/api/incidents").json() if i["id"] == incident["id"]]
+        cause = incident["report"]
+        assert [listed[k] for k in ("component", "fault_type")] == [
+            cause["component"],
+            cause["fault_type"],
+        ]
         decide(client, incident)
         wait(client, incident["id"], "opened")
     alert, now = agent.given[0]

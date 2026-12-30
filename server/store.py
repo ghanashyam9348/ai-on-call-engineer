@@ -155,7 +155,8 @@ class Store:
 
     async def incidents(self) -> list[dict]:
         return await self._all(
-            "SELECT id, alert, status, created_at, recording FROM incidents "
+            "SELECT id, alert, status, created_at, recording, report->>'component' AS component, "
+            "report->>'fault_type' AS fault_type FROM incidents "
             "ORDER BY created_at DESC LIMIT 50"
         )
 
