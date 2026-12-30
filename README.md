@@ -132,6 +132,19 @@ Three free services on Render and two free Neon databases. A merge builds one im
 with a real investigation; production gets the same image after a person approves.
 [docs/CLOUD.md](docs/CLOUD.md) explains the setup, how to go back and how to switch everything off.
 
+To show it, with an account for the live app:
+
+1. Open the app a minute or two early, because it sleeps when nobody uses it.
+2. Start an investigation with recording **amber**, **cedar** or **ember**. Each ends in a fix to approve,
+   which opens a pull request in the demo shop. **birch** and **delta** end in advice, because undoing a
+   deploy would not help.
+3. Once a fix is merged, the shop has it. To show the same recording again, put the faults back. This
+   replaces `main` in the shop's repository:
+
+```
+uv run python -m demo_app.publish --recorded --overwrite
+```
+
 ## Score the agent
 
 ```
