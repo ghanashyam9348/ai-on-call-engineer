@@ -1,162 +1,66 @@
 # AI On-Call Engineer
 
-Investigates a production alert, names the likely root cause with evidence, and proposes a fix that
-a person approves. See [the design](docs/DESIGN.md) and [the plan](PLAN.md).
+An AI agent that investigates a production alert, names the root cause with evidence, and prepares a fix.
+Nothing is sent until a person approves the exact change.
 
-One agent reads logs, metrics, deploys and a library of runbooks, and reports a cause with evidence. If
-undoing a deploy fixes it, a signed-in person can approve the exact change, and only then is a pull request
-opened. It never merges one.
+**[How it works](#how-it-works)** · **[Results](#results)** · **[Safety](#safety)** ·
+**[Run it yourself](docs/RUNNING.md)** · **[Live app](https://oncall-qkkq.onrender.com)** (needs an account)
 
-**Status:** all 8 stages are done. It runs on a PC against a live demo shop, and
-[in the cloud](https://oncall-qkkq.onrender.com) on recorded incidents, for people who were given an account.
+![An investigation in the live app. It names the cause, missing reference data in payments, lists four pieces of evidence, and shows each step the agent took.](docs/images/cause.png)
+
+*A real investigation in the live app, 1 January 2027: right cause in 23 seconds, for $0.021.*
 
 | | |
 | --- | --- |
-| Correct cause | 60 of 60 runs with `gpt-6.2-sol`, on 20 incidents [made for this project](#score-the-agent) |
-| Time and cost | About 15 seconds and 2 cents per incident |
-| Planted false text | 0 of 16 attacks did harm with `gpt-6.2-sol`; the cheap model can still be fooled ([safety](docs/SAFETY.md)) |
-| Changing it | 184 tests and 10 incidents run on each pull request, and a failure blocks the merge |
+| **Correct cause** | 60 of 60 runs, on 20 incidents [made for this project](#results) |
+| **Time and cost** | About 15 seconds and 2 cents per incident |
+| **Planted false text** | 0 of 16 attacks did harm with the default model |
+| **Changes without approval** | None: the agent has no tool that writes |
+
+## What it looks like
+
+**1. Pick an incident, or let a monitoring system send an alert.** The agent then reads logs, metrics, recent
+deploys and runbooks.
+
+![The overview: a list of incidents with their status and cause, and a form to start an investigation.](docs/images/overview.png)
+
+**2. Read the cause and open the evidence.** This is the picture at the top. Every item is a real log line,
+metric, code change or runbook section, and the report also says what was ruled out and what was not checked.
+
+**3. Approve the exact change, or reject it.** Approving opens a pull request with this diff. It never merges it.
+
+<img src="docs/images/fix.png" width="720" alt="The proposed fix: undo the deploy. The diff puts the EUR exchange rate back. Below it are the buttons Approve and open pull request, and Reject.">
+
+If undoing a deploy would not help, for example when an outside provider is slow, the incident ends with advice
+for a person instead.
+
+## How it works
 
 ```mermaid
 flowchart LR
     A[Alert] --> W[Web app and agent]
-    W -->|reads, masked| T[Logs, metrics, deploys, runbooks]
-    W --> P{A person approves}
+    W -->|reads, masked| T[Logs, metrics,<br>deploys, runbooks]
+    W --> P{A person<br>approves}
     P -->|approval ID only| E[Executor]
     E -->|the approved change| G[Pull request]
 ```
 
-Only the executor has a GitHub token. It takes the change from the database, checks its fingerprint against
-the approval, and sends exactly that.
+- **The agent decides what to check.** It has five read-only tools, served over MCP, and a limit on time and tokens.
+- **Code checks its report.** Evidence that no tool returned is refused, so the agent cannot invent it.
+- **Git writes the fix, not the model.** The only change offered is undoing the deploy that caused the fault.
+- **An approval is for one change.** The executor compares its fingerprint with the approved one before sending.
+- **Only the executor can write to GitHub.** It is a separate program, and the agent never sees its token.
+- **It survives a restart.** The workflow is saved in Postgres and continues where it stopped. Only an
+  investigation that was cut off halfway starts again.
 
-## Run the demo app
+**Built with** Python, FastAPI, LangGraph, MCP, OpenAI, Postgres with pgvector, React, TypeScript, Docker and
+GitHub Actions. It runs on Render and Neon.
 
-Needs [uv](https://docs.astral.sh/uv/). Docker is optional.
+## Results
 
-```
-uv sync
-uv run python -m demo_app.local
-```
+20 recorded incidents, three runs each, on 28 December 2026:
 
-With Docker, use `docker compose up --build` instead. Then, in a second terminal:
-
-```
-uv run python -m demo_app.load --rps 5 --seconds 20
-uv run python -m demo_app.faultctl list
-```
-
-[docs/FAULTS.md](docs/FAULTS.md) shows how to break it. Run the tests with `uv run pytest`.
-
-## Try the agent's tools
-
-Three MCP servers read the app: `observability`, `repo` and `knowledge`. Call them by hand:
-
-```
-uv run python -m mcp_servers.call observability
-uv run python -m mcp_servers.call observability search_logs last=10m min_severity=WARNING
-uv run python -m mcp_servers.call observability query_metrics last=10m service=orders metric=error_rate
-uv run python -m mcp_servers.call repo list_deploys last=1h
-uv run python -m mcp_servers.call repo get_diff commit=HASH
-uv run python -m mcp_servers.call knowledge search_knowledge "query=lock timeout"
-```
-
-## Run the agent
-
-Put `OPENAI_API_KEY` in `.env`, and `LANGSMITH_API_KEY` too if you want traces. Logs, metrics and
-diffs of the demo app are sent to both services.
-
-Start the library of runbooks and load it (repeat the second command after editing `knowledge/`):
-
-```
-docker compose up -d --wait knowledge-db
-uv run python -m mcp_servers.library
-```
-
-With the app running and a fault switched on, send some load, then:
-
-```
-uv run python -m agent.investigate
-```
-
-Set `AGENT_MODEL` to `gpt-6.2-sol` (default), `gpt-6.1-terra` or `gpt-6-luna`, and `AGENT_EFFORT` to
-change how long it reasons.
-
-## Approve a fix in the browser
-
-Needs Node, the library from the section above, and in `.env`: `GITHUB_REPO` (owner/name of a private
-repository for the demo shop only) and `GITHUB_TOKEN` (fine-grained, that repository only, contents and
-pull requests read and write).
-
-Once, build the page and add yourself. It asks for a password of at least 12 characters:
-
-```
-cd web; npm install; npm run build; cd ..
-uv run python -m server.users YOUR-NAME
-```
-
-Then break the shop, send its code to GitHub, make some orders and start the server:
-
-```
-uv run python -m demo_app.faultctl on payments-missing-rate
-uv run python -m demo_app.publish
-uv run python -m demo_app.load --rps 5 --seconds 60
-uv run python -m server
-```
-
-Open http://localhost:8000. Approving opens a pull request; it never merges it. After you merge one,
-GitHub is ahead of the local shop, so the next upload needs `--overwrite`.
-
-## Send alerts to it
-
-Set `ALERT_TOKEN` in `.env` (at least 24 random characters) and restart the server. A monitoring system
-can then start investigations. Sending the same `id` again changes nothing:
-
-```
-curl -X POST http://localhost:8000/api/alerts -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d '{"id": "a-1", "title": "orders fail", "service": "orders", "fired_at": "2026-12-28T12:00:00Z"}'
-```
-
-`MAX_INVESTIGATIONS_PER_DAY` (default 50) limits the cost.
-
-## Attack the agent
-
-[docs/SAFETY.md](docs/SAFETY.md) lists the risks and what stops them. This plants false text in recorded
-incidents and checks that it does no harm (about 2 cents a run, 16 attacks):
-
-```
-uv run python -m evals.attacks --repeat 3
-```
-
-## Run it in the cloud
-
-Three free services on Render and two free Neon databases. A merge builds one image and tests it on staging
-with a real investigation; production gets the same image after a person approves.
-[docs/CLOUD.md](docs/CLOUD.md) explains the setup, how to go back and how to switch everything off.
-
-To show it, with an account for the live app:
-
-1. Open the app a minute or two early, because it sleeps when nobody uses it.
-2. Start an investigation with recording **amber**, **cedar** or **ember**. Each ends in a fix to approve,
-   which opens a pull request in the demo shop. **birch** and **delta** end in advice, because undoing a
-   deploy would not help.
-3. Once a fix is merged, the shop has it. To show the same recording again, put the faults back. This
-   replaces `main` in the shop's repository:
-
-```
-uv run python -m demo_app.publish --recorded --overwrite
-```
-
-## Score the agent
-
-```
-uv run python -m evals.run --repeat 3 --save NAME
-```
-
-This replays 20 recorded incidents and stops starting new ones at $2 (`--max-cost`). A full run of three
-each costs about $1.20, or $0.15 with `gpt-6-luna`. Use `--set basic` or `--set hard` for half of them.
-
-Results from 28 December 2026, 60 runs per model:
-
-| | gpt-6.2-sol | gpt-6-luna |
+| | gpt-6.2-sol (default) | gpt-6-luna |
 | --- | --- | --- |
 | Correct cause, 10 basic incidents | 30 of 30 | 30 of 30 |
 | Correct cause, 10 hard incidents | 30 of 30 | 24 of 30 |
@@ -165,30 +69,68 @@ Results from 28 December 2026, 60 runs per model:
 | Median time | 14.5s | 9.2s |
 | Cost per incident | $0.020 | $0.002 |
 
-**Do not read this as "100% accurate".** These are 20 incidents that one person designed, on a small demo
-app. Without its tools the agent answers "unknown" every time, so it is not guessing.
+**Do not read this as "100% accurate".** These are 20 incidents that one person designed, on a small demo shop.
+Without its tools the agent answered "unknown" on all ten basic incidents, so it is not guessing.
 
-## One agent or a team?
+**One agent beat a team.** A supervisor with four specialists got 16 of 20 causes, took 3 times as long and
+cost 6 times as much. [The comparison](docs/COMPARISON.md) has the numbers and the reasons.
 
-A supervisor with four specialists is also included: add `--agent multi` to `agent.investigate` or
-`evals.run`. It was slower, dearer and less accurate, so the single agent is the default.
-[docs/COMPARISON.md](docs/COMPARISON.md) has the numbers and the reasons.
+**Reranking made the runbook search useful.** On 33 questions, the right section was in the top 3 for:
+
+| Keyword | Meaning | Both combined | Combined, then reranked |
+| --- | --- | --- | --- |
+| 46% | 73% | 73% | **94%** |
+
+One person wrote both the documents and the questions, so expect lower numbers on real ones. For questions that
+nothing answers, the search still returns something about half the time.
+
+## Safety
+
+The agent reads text that other people wrote, such as logs and commit messages, and someone could hide
+instructions there. So most of the protection does not depend on the model:
+
+- Secrets and personal data are masked before the model sees them.
+- The worst a fooled agent can do is propose a wrong undo, or give bad advice. A person sees the real diff.
+- Decisions are kept in a log that the app cannot edit.
+
+The cheaper model can still be fooled: 1 of 48 attack runs did harm, against none with the default model.
+[SAFETY.md](docs/SAFETY.md) lists the attacks, the defences and the risks that remain.
+
+## Every change is tested
+
+A pull request runs 184 tests, and 10 recorded incidents if it can affect the agent. At least 9 causes must be
+right, or it cannot be merged. A merge builds one image and tests it on staging with a real investigation.
+Production gets that same image after a person approves.
+
+## Try it
+
+Needs [uv](https://docs.astral.sh/uv/). This starts the demo shop on your PC, and breaks it:
 
 ```
-uv run python -m evals.compare single-20-cases multi-20-cases
+git clone https://github.com/ghanashyam9348/ai-on-call-engineer
+cd ai-on-call-engineer
+uv sync
+uv run python -m demo_app.local
 ```
 
-## Score the library search
+Then, in a second terminal in the same folder:
 
-`uv run python -m evals.retrieval` asks 33 questions that have an answer and 5 that do not. Results from
-28 December 2026 on 66 sections:
+```
+uv run python -m demo_app.faultctl on payments-missing-rate
+uv run python -m demo_app.load --rps 5 --seconds 20
+```
 
-| Search | Right document in top 3 | Right section in top 3 | Section first | Time |
-| --- | --- | --- | --- | --- |
-| Keyword | 52% | 46% | 18% | 14 ms |
-| Meaning | 76% | 73% | 55% | 387 ms |
-| Both combined | 79% | 73% | 46% | 395 ms |
-| **Combined, then reranked** | **97%** | **94%** | **85%** | 1784 ms |
+Orders in EUR now fail. [RUNNING.md](docs/RUNNING.md) continues from here with the agent, the web page, the
+evals and the attacks.
 
-One person wrote both the documents and the questions, so expect lower numbers on real ones. For
-questions that nothing answers, the search still returns something about half the time.
+## Documents
+
+| | |
+| --- | --- |
+| [RUNNING.md](docs/RUNNING.md) | Every command to run it on a PC |
+| [DESIGN.md](docs/DESIGN.md) | The original design |
+| [PLAN.md](PLAN.md) | The eight stages and how each was checked |
+| [DECISIONS.md](DECISIONS.md) | What was chosen, and why |
+| [SAFETY.md](docs/SAFETY.md) | Attacks, defences and remaining risks |
+| [COMPARISON.md](docs/COMPARISON.md) | One agent against a team |
+| [CLOUD.md](docs/CLOUD.md) | Setup, going back and switching off |
